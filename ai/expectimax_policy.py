@@ -1,6 +1,17 @@
 from collections import Counter, defaultdict
 
-from ai.belief_state import Cell, Feedback, Layout, predict_feedback
+from ai.belief_state import (
+    Cell,
+    Feedback,
+    Layout,
+    Shot,
+    predict_feedback,
+    compatible_layouts,
+    sample_layouts,
+)
+from random import Random
+from ai.random_policy import choose_random_shot
+from config import BOARD_SIZE, FLEET
 
 
 def _rank_cells(
@@ -75,3 +86,41 @@ def rank_shots(
         for cell in _rank_cells(layouts, tried)[:candidate_limit]
     ]
     return sorted(scored, key=lambda shot: shot[1])
+
+
+class ExpectimaxPolicy:
+    def __init__(
+        self,
+        *,
+        depth: int = 2,
+        sample_size: int = 32,
+        candidate_limit: int = 6,
+    ) -> None:
+        if min(depth, sample_size, candidate_limit) < 1:
+            raise ValueError("Expectimax settings must be positive.")
+        self.depth = depth
+        self.sample_size = sample_size
+        self.candidate_limit = candidate_limit
+        self._layouts: tuple[Layout, ...] = ()
+
+    def __call__(self, shot_history: tuple[Shot, ...], rng: Random) -> Cell:
+        self._layouts = tuple(compatible_layouts(self._layouts, shot_history))
+        if not self._layouts:
+            self._layouts = tuple(
+                sample_layouts(
+                    BOARD_SIZE, FLEET, shot_history, rng,
+                    sample_size=self.sample_size,
+                )
+            )
+        if not self._layouts:
+            return choose_random_shot(shot_history, rng)
+
+        tried = frozenset(cell for cell, _, _ in shot_history)
+        ranked = rank_shots(
+            self._layouts, tried,
+            depth=self.depth,
+            candidate_limit=self.candidate_limit,
+        )
+        if not ranked:
+            raise ValueError("No shots remain against the compatible fleets.")
+        return ranked[0][0]

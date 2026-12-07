@@ -1,4 +1,5 @@
 from random import Random
+from time import perf_counter
 from concurrent.futures import ThreadPoolExecutor
 
 import pygame
@@ -10,6 +11,7 @@ from ai.random_policy import choose_random_shot
 from game.engine import Match
 from argparse import ArgumentParser
 from ai.greedy_policy import GreedyPolicy
+from ai.expectimax_policy import ExpectimaxPolicy
 
 CELL_SIZE = 32
 GRID_SIZE = BOARD_SIZE * CELL_SIZE
@@ -77,7 +79,21 @@ def describe_shot(player, cell, outcome, sunk_length):
     return f"{actor} fired at {coordinate} — {result}."
 
 
-def main(opponent: str = "random"):
+def timed_policy(policy, history, rng):
+    start = perf_counter()
+    cell = policy(history, rng)
+    elapsed = perf_counter() - start
+    print(f"expectimax_decision_seconds={elapsed:.6f}", flush=True)
+    return cell
+
+
+def main(
+    opponent: str = "random",
+    *,
+    depth: int = 2,
+    sample_size: int = 32,
+    candidate_limit: int = 6,
+):
     pygame.init()
     executor = ThreadPoolExecutor(max_workers=1)
     try:
@@ -105,7 +121,16 @@ def main(opponent: str = "random"):
                         if event.key == pygame.K_RETURN and player_board.fleet_ready:
                             computer_board = build_random_board(placement_rng)
                             match = Match(player_board, computer_board)
-                            shot_policy = GreedyPolicy() if opponent == "greedy" else choose_random_shot
+                            if opponent == "expectimax":
+                                shot_policy = ExpectimaxPolicy(
+                                    depth=depth,
+                                    sample_size=sample_size,
+                                    candidate_limit=candidate_limit,
+                                )
+                            elif opponent == "greedy":
+                                shot_policy = GreedyPolicy()
+                            else:
+                                shot_policy = choose_random_shot
                         elif event.key == pygame.K_SPACE and not player_board.fleet_ready:
                             direction = "V" if direction == "H" else "H"
                             placement_error = ""
@@ -142,11 +167,15 @@ def main(opponent: str = "random"):
 
             if match is not None and match.winner is None and match.turn == 1:
                 if pending_shot is None:
-                    pending_shot = executor.submit(
-                        shot_policy,
-                        match.shot_history(1),
-                        targeting_rng,
-                    )
+                    history = match.shot_history(1)
+                    if opponent == "expectimax":
+                        pending_shot = executor.submit(
+                            timed_policy, shot_policy, history, targeting_rng
+                        )
+                    else:
+                        pending_shot = executor.submit(
+                            shot_policy, history, targeting_rng
+                        )
                 elif pending_shot.done():
                     cell = pending_shot.result()
                     pending_shot = None
@@ -197,6 +226,18 @@ def main(opponent: str = "random"):
 
 if __name__ == "__main__":
     parser = ArgumentParser(description="Launch BattleMAX.")
-    parser.add_argument("--opponent", choices=("random", "greedy"), default="random")
+    parser.add_argument(
+        "--opponent", choices=("random", "greedy", "expectimax"), default="random"
+    )
+    parser.add_argument("--depth", type=int, default=2)
+    parser.add_argument("--sample-size", type=int, default=32)
+    parser.add_argument("--candidate-limit", type=int, default=6)
     args = parser.parse_args()
-    main(args.opponent)
+    if min(args.depth, args.sample_size, args.candidate_limit) < 1:
+        parser.error("--depth, --sample-size, and --candidate-limit must be positive")
+    main(
+        args.opponent,
+        depth=args.depth,
+        sample_size=args.sample_size,
+        candidate_limit=args.candidate_limit,
+    )
