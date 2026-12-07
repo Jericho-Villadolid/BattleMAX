@@ -1,0 +1,2 @@
+BOARD_SIZE = 10
+FLEET = ( 5, 4, 3, 3, 2 )
