@@ -1,4 +1,5 @@
 from random import Random
+from concurrent.futures import ThreadPoolExecutor
 
 import pygame
 
@@ -76,6 +77,7 @@ def describe_shot(player, cell, outcome, sunk_length):
 
 def main():
     pygame.init()
+    executor = ThreadPoolExecutor(max_workers=1)
     try:
         screen = pygame.display.set_mode(WINDOW_SIZE)
         pygame.display.set_caption("BattleMAX")
@@ -89,13 +91,10 @@ def main():
         placement_error = ""
         match = None
         last_shot = ""
+        shot_policy = choose_random_shot
+        pending_shot = None
 
         while True:
-            # If a player click passes the turn, show that result for a frame.
-            computer_turn = (
-                match is not None and match.winner is None and match.turn == 1
-            )
-
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     return
@@ -139,11 +138,18 @@ def main():
                         outcome, sunk_length = match.fire(0, cell)
                         last_shot = describe_shot(0, cell, outcome, sunk_length)
 
-            if computer_turn:
-                history = match.shot_history(1)
-                cell = choose_random_shot(history, targeting_rng)
-                outcome, sunk_length = match.fire(1, cell)
-                last_shot = describe_shot(1, cell, outcome, sunk_length)
+            if match is not None and match.winner is None and match.turn == 1:
+                if pending_shot is None:
+                    pending_shot = executor.submit(
+                        shot_policy,
+                        match.shot_history(1),
+                        targeting_rng,
+                    )
+                elif pending_shot.done():
+                    cell = pending_shot.result()
+                    pending_shot = None
+                    outcome, sunk_length = match.fire(1, cell)
+                    last_shot = describe_shot(1, cell, outcome, sunk_length)
 
             screen.fill(BACKGROUND_COLOR)
             draw_grid(screen, font, FLEET_GRID, "Your fleet", player_board.occupied_cells)
@@ -184,6 +190,7 @@ def main():
             pygame.display.flip()
             clock.tick(60)
     finally:
+        executor.shutdown(wait=False, cancel_futures=True)
         pygame.quit()
 
 if __name__ == "__main__":
