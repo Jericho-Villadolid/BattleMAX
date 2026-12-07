@@ -87,3 +87,24 @@ def play_computer_turn(match: Match, rng: Random):
             print(f"Computer fired at {coordinate} and sank a length-{sunk_length} ship.")
         else:
             print(f"Computer fired at {coordinate}: {outcome}.")
+
+def main():
+    placement_rng = Random(171)
+    targeting_rng = Random(172)
+
+    player_board = setup_player_board(placement_rng)
+    computer_board = build_random_board(placement_rng)
+    match = Match(player_board, computer_board)
+
+    print("Fleets ready. You go first.")
+    while match.winner is None:
+        if match.turn == 0:
+            play_player_turn(match)
+        else:
+            play_computer_turn(match, targeting_rng)
+
+    print("You win!" if match.winner == 0 else "Computer wins!")
+
+
+if __name__ == "__main__":
+    main()
