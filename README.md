@@ -81,3 +81,5 @@ is 0.5 seconds per decision.
 | Depth | Sample size | Candidate limit | Decisions | Median | Maximum | Over 0.5 s |
 | --- | --- | --- | --- | --- | --- | --- |
 | 2 | 32 | 6 | 90 | 0.054046 s | 0.115374 s | 0 |
+
+A desktop match against Expectimax completed through the winner screen.
