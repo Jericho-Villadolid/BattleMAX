@@ -3,7 +3,6 @@ from config import BOARD_SIZE, FLEET
 def ship_cells (start, length, direction):
     row, col = start
     cells = []
-
     for offset in range(length):
         if direction == "H":
             cells.append((row, col + offset))
@@ -28,15 +27,12 @@ class Board:
         self.ships = []
         self.occupied_cells = set()
         self.shots_received = set()
-
     def place_ship(self, start, direction):
         if len(self.ships) >= len(FLEET):
             return False
         length = FLEET[len(self.ships)]
-
         if not can_place_ship(start, length, direction, self.occupied_cells):
             return False
-
         cells = ship_cells(start, length, direction)
         self.ships.append(cells)
         self.occupied_cells.update(cells)
@@ -45,18 +41,14 @@ class Board:
     def receive_shot(self, cell):
         if not fits_on_board([cell]):
             raise ValueError("Shot is outside the board.")
-
         if cell in self.shots_received:
             raise ValueError("That cell has already been targeted.")
-
         self.shots_received.add(cell)
-
         for ship in self.ships:
             if cell in ship:
                 if self.shots_received.issuperset(ship):
                     return "sunk", len(ship)
                 return "hit", None
-
         return "miss", None
 
     @property
