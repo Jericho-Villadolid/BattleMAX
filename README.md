@@ -29,6 +29,13 @@ python -m pip install -r requirements.txt
 python desktop.py
 ```
 
+To play against the greedy opponent:
+
+```bash
+python desktop.py --opponent greedy
+```
+
+
 - Click **Your fleet** to place ships. Press **Space** to rotate, **R** to
   randomize, or **C** to clear your placement.
 - Press **Enter** when your fleet is ready. Click an untried cell on the

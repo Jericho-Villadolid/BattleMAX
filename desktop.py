@@ -8,6 +8,8 @@ from game.board import Board
 from game.placement import build_random_board
 from ai.random_policy import choose_random_shot
 from game.engine import Match
+from argparse import ArgumentParser
+from ai.greedy_policy import GreedyPolicy
 
 CELL_SIZE = 32
 GRID_SIZE = BOARD_SIZE * CELL_SIZE
@@ -75,7 +77,7 @@ def describe_shot(player, cell, outcome, sunk_length):
     return f"{actor} fired at {coordinate} — {result}."
 
 
-def main():
+def main(opponent: str = "random"):
     pygame.init()
     executor = ThreadPoolExecutor(max_workers=1)
     try:
@@ -91,7 +93,6 @@ def main():
         placement_error = ""
         match = None
         last_shot = ""
-        shot_policy = choose_random_shot
         pending_shot = None
 
         while True:
@@ -104,6 +105,7 @@ def main():
                         if event.key == pygame.K_RETURN and player_board.fleet_ready:
                             computer_board = build_random_board(placement_rng)
                             match = Match(player_board, computer_board)
+                            shot_policy = GreedyPolicy() if opponent == "greedy" else choose_random_shot
                         elif event.key == pygame.K_SPACE and not player_board.fleet_ready:
                             direction = "V" if direction == "H" else "H"
                             placement_error = ""
@@ -194,4 +196,7 @@ def main():
         pygame.quit()
 
 if __name__ == "__main__":
-    main()
+    parser = ArgumentParser(description="Launch BattleMAX.")
+    parser.add_argument("--opponent", choices=("random", "greedy"), default="random")
+    args = parser.parse_args()
+    main(args.opponent)
