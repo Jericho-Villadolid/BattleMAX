@@ -58,6 +58,23 @@ def setup_player_board(rng: Random) -> Board:
             print("Use H or V and keep the ship on the board without overlap.")
     return board
 
+def play_player_turn(match: Match):
+    player = 0
+    while match.turn == player and match.winner is None:
+        try:
+            cell = parse_coordinate(input("Fire at a cell (e.g. B4): "))
+            outcome, sunk_length = match.fire(player, cell)
+        except ValueError as error:
+            print(error)
+            continue
+
+        if outcome == "sunk":
+            print(f"You sank a length-{sunk_length} ship!")
+        elif outcome == "hit":
+            print("Hit!")
+        else:
+            print("Miss.")
+
 def play_computer_turn(match: Match, rng: Random):
     computer = 1
     while match.turn == computer and match.winner is None:
