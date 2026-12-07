@@ -5,6 +5,8 @@ import pygame
 from config import BOARD_SIZE, FLEET
 from game.board import Board
 from game.placement import build_random_board
+from ai.random_policy import choose_random_shot
+from game.engine import Match
 
 CELL_SIZE = 32
 GRID_SIZE = BOARD_SIZE * CELL_SIZE
@@ -19,6 +21,9 @@ BACKGROUND_COLOR = (17, 27, 43)
 WATER_COLOR = (28, 57, 79)
 GRID_COLOR = (79, 112, 135)
 TEXT_COLOR = (239, 246, 252)
+MISS_COLOR = (201, 218, 230)
+HIT_COLOR = (255, 113, 104)
+SUNK_COLOR = (255, 197, 97)
 
 
 def cell_rect(grid, row, col):
@@ -42,6 +47,33 @@ def draw_grid(screen, font, grid, title, occupied_cells=frozenset()):
             pygame.draw.rect(screen, GRID_COLOR, rect, width=1)
 
 
+def cell_at(grid, position):
+    if not grid.collidepoint(position):
+        return None
+
+    x, y = position
+    return (y - grid.top) // CELL_SIZE, (x - grid.left) // CELL_SIZE
+
+
+def draw_shots(screen, grid, history):
+    for (row, col), outcome, _ in history:
+        center = cell_rect(grid, row, col).center
+        if outcome == "miss":
+            pygame.draw.circle(screen, MISS_COLOR, center, 4)
+        elif outcome == "hit":
+            pygame.draw.circle(screen, HIT_COLOR, center, 8)
+        else:
+            pygame.draw.circle(screen, SUNK_COLOR, center, 9, width=3)
+
+
+def describe_shot(player, cell, outcome, sunk_length):
+    actor = "You" if player == 0 else "Computer"
+    row, col = cell
+    coordinate = f"{chr(ord('A') + row)}{col + 1}"
+    result = f"sank a length-{sunk_length} ship" if outcome == "sunk" else outcome
+    return f"{actor} fired at {coordinate} — {result}."
+
+
 def main():
     pygame.init()
     try:
@@ -51,67 +83,108 @@ def main():
         clock = pygame.time.Clock()
 
         placement_rng = Random()
+        targeting_rng = Random()
         player_board = Board()
         direction = "H"
         placement_error = ""
+        match = None
+        last_shot = ""
 
         while True:
+            # If a player click passes the turn, show that result for a frame.
+            computer_turn = (
+                match is not None and match.winner is None and match.turn == 1
+            )
+
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     return
 
                 if event.type == pygame.KEYDOWN:
-                    if event.key == pygame.K_SPACE and not player_board.fleet_ready:
-                        direction = "V" if direction == "H" else "H"
-                        placement_error = ""
-                    elif event.key == pygame.K_r:
-                        player_board = build_random_board(placement_rng)
-                        placement_error = ""
-                    elif event.key == pygame.K_c:
+                    if match is None:
+                        if event.key == pygame.K_RETURN and player_board.fleet_ready:
+                            computer_board = build_random_board(placement_rng)
+                            match = Match(player_board, computer_board)
+                        elif event.key == pygame.K_SPACE and not player_board.fleet_ready:
+                            direction = "V" if direction == "H" else "H"
+                            placement_error = ""
+                        elif event.key == pygame.K_r:
+                            player_board = build_random_board(placement_rng)
+                            placement_error = ""
+                        elif event.key == pygame.K_c:
+                            player_board = Board()
+                            direction = "H"
+                            placement_error = ""
+                    elif match.winner is not None and event.key == pygame.K_RETURN:
                         player_board = Board()
                         direction = "H"
                         placement_error = ""
+                        match = None
+                        last_shot = ""
 
-                if (
-                    event.type == pygame.MOUSEBUTTONDOWN
-                    and event.button == 1
-                    and not player_board.fleet_ready
-                    and FLEET_GRID.collidepoint(event.pos)
-                ):
-                    x, y = event.pos
-                    row = (y - FLEET_GRID.top) // CELL_SIZE
-                    col = (x - FLEET_GRID.left) // CELL_SIZE
+                if event.type != pygame.MOUSEBUTTONDOWN or event.button != 1:
+                    continue
 
-                    if player_board.place_ship((row, col), direction):
-                        placement_error = ""
-                    else:
-                        placement_error = "Keep the ship on the grid and clear of other ships."
+                if match is None:
+                    cell = cell_at(FLEET_GRID, event.pos)
+                    if cell is not None and not player_board.fleet_ready:
+                        if player_board.place_ship(cell, direction):
+                            placement_error = ""
+                        else:
+                            placement_error = "Keep the ship on the grid and clear of other ships."
+                elif match.winner is None and match.turn == 0:
+                    cell = cell_at(TARGET_GRID, event.pos)
+                    tried = {shot_cell for shot_cell, _, _ in match.shot_history(0)}
+                    if cell is not None and cell not in tried:
+                        outcome, sunk_length = match.fire(0, cell)
+                        last_shot = describe_shot(0, cell, outcome, sunk_length)
 
-            if player_board.fleet_ready:
-                status = "Fleet ready."
-            elif placement_error:
-                status = placement_error
-            else:
-                length = FLEET[len(player_board.ships)]
-                orientation = "horizontal" if direction == "H" else "vertical"
-                status = f"Click to place a length-{length} ship ({orientation})."
+            if computer_turn:
+                history = match.shot_history(1)
+                cell = choose_random_shot(history, targeting_rng)
+                outcome, sunk_length = match.fire(1, cell)
+                last_shot = describe_shot(1, cell, outcome, sunk_length)
 
             screen.fill(BACKGROUND_COLOR)
             draw_grid(screen, font, FLEET_GRID, "Your fleet", player_board.occupied_cells)
             draw_grid(screen, font, TARGET_GRID, "Targeting grid")
+
+            if match is None:
+                detail = "Space to rotate   |   R to randomize   |   C to clear"
+                if player_board.fleet_ready:
+                    status = "Fleet ready. Press Enter to start."
+                elif placement_error:
+                    status = placement_error
+                else:
+                    length = FLEET[len(player_board.ships)]
+                    orientation = "horizontal" if direction == "H" else "vertical"
+                    status = f"Click to place a length-{length} ship ({orientation})."
+            else:
+                draw_shots(screen, FLEET_GRID, match.shot_history(1))
+                draw_shots(screen, TARGET_GRID, match.shot_history(0))
+                detail = last_shot
+
+                if match.winner is not None:
+                    winner = "You win!" if match.winner == 0 else "Computer wins!"
+                    status = f"{winner} Press Enter to place a new fleet."
+                else:
+                    status = "Your turn." if match.turn == 0 else "Computer's turn."
+                    history = match.shot_history(match.turn)
+                    if history and history[-1][1] in ("hit", "sunk"):
+                        status += " Shoot again." if match.turn == 0 else " Computer shoots again."
+
             screen.blit(
                 font.render(status, True, TEXT_COLOR),
                 (MARGIN, FLEET_GRID.bottom + 16),
             )
             screen.blit(
-                font.render("Space to rotate   |   R to randomize   |   C to clear", True, TEXT_COLOR),
+                font.render(detail, True, TEXT_COLOR),
                 (MARGIN, FLEET_GRID.bottom + 48),
             )
             pygame.display.flip()
             clock.tick(60)
     finally:
         pygame.quit()
-
 
 if __name__ == "__main__":
     main()
