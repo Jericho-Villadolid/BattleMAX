@@ -4,7 +4,9 @@ from ai.belief_state import (
     compatible_layouts,
     enumerate_layouts,
     outcome_probabilities,
+    sample_layouts,
 )
+from random import Random
 
 
 class EnumerateLayoutsTests(unittest.TestCase):
@@ -88,3 +90,25 @@ class OutcomeProbabilitiesTests(unittest.TestCase):
                 (1, 1): {("miss", None): 1.0},
             },
         )
+
+
+class SampleLayoutsTests(unittest.TestCase):
+    def test_seeded_samples_reproduce_observed_feedback(self):
+        history = (
+            ((0, 0), "hit", None),
+            ((0, 1), "sunk", 2),
+            ((1, 0), "miss", None),
+        )
+        args = (10, (5, 4, 3, 3, 2), history)
+
+        first = sample_layouts(*args, Random(17), sample_size=8)
+        second = sample_layouts(*args, Random(17), sample_size=8)
+
+        self.assertEqual(len(first), 8)
+        self.assertEqual(first, second)
+        self.assertEqual(list(compatible_layouts(first, history)), first)
+
+    def test_budget_can_stop_search_before_a_fleet_is_complete(self):
+        layouts = sample_layouts(2, (2, 2), (), Random(17), node_budget=1)
+
+        self.assertEqual(layouts, [])
