@@ -1,2 +1,2 @@
 # BattleMAX
-An Expectiminimax-Based Battleship AI with Heuristic Board Evaluation
+An Expectimax-Based Battleship AI with Heuristic Board Evaluation
