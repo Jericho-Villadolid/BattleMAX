@@ -15,7 +15,6 @@ def ready_board():
 class MatchTests(unittest.TestCase):
     def setUp(self):
         self.match = Match(ready_board(), ready_board())
-
     def test_hit_and_sink_keep_turn_then_miss_passes_it(self):
         match = self.match
         self.assertEqual(match.fire(0, (4, 0)), ("hit", None))
@@ -23,7 +22,6 @@ class MatchTests(unittest.TestCase):
         self.assertEqual(match.fire(0, (4, 1)), ("sunk", 2))
         self.assertEqual(match.turn, 0)
         self.assertIsNone(match.winner)
-
         self.assertEqual(match.fire(0, (9, 9)), ("miss", None))
         self.assertEqual(match.turn, 1)
         self.assertEqual(match.shot_history(0), (
@@ -44,3 +42,22 @@ class MatchTests(unittest.TestCase):
         self.assertEqual(match.winner, 0)
         with self.assertRaises(ValueError):
             match.fire(0, (9, 9))
+
+    def test_rejected_shots_preserve_match_state(self):
+        match = self.match
+        match.fire(0, (0, 0))
+        history = match.shot_history(0)
+        cases = [
+            ("repeated shot", 0, (0, 0)),
+            ("outside board", 0, (-1, 0)),
+            ("wrong player", 1, (9, 9)),
+        ]
+        for reason, player, cell in cases:
+            with self.subTest(reason=reason):
+                with self.assertRaises(ValueError):
+                    match.fire(player, cell)
+                self.assertEqual(match.turn, 0)
+                self.assertEqual(match.shot_history(0), history)
+                self.assertEqual(match.shot_history(1), ())
+                self.assertIsNone(match.winner)
+        self.assertEqual(match.fire(0, (0, 1)), ("hit", None))
