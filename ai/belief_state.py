@@ -1,3 +1,4 @@
+from collections import Counter
 from collections.abc import Iterable, Iterator
 
 from game.board import ship_cells
@@ -87,3 +88,33 @@ def compatible_layouts(
             previously_shot.add(cell)
         else:
             yield layout
+
+
+def outcome_probabilities(
+    board_size: int,
+    layouts: Iterable[Layout],
+    shot_history: Iterable[Shot],
+) -> dict[Cell, dict[Feedback, float]]:
+    """Score untried cells using equally weighted compatible layouts."""
+    candidates = tuple(layouts)
+    if not candidates:
+        raise ValueError("At least one compatible fleet layout is required.")
+
+    tried = {cell for cell, _, _ in shot_history}
+    probabilities: dict[Cell, dict[Feedback, float]] = {}
+
+    for row in range(board_size):
+        for col in range(board_size):
+            cell = (row, col)
+            if cell in tried:
+                continue
+
+            counts = Counter(
+                predict_feedback(layout, cell, tried) for layout in candidates
+            )
+            probabilities[cell] = {
+                feedback: count / len(candidates)
+                for feedback, count in counts.items()
+            }
+
+    return probabilities
