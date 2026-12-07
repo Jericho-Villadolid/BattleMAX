@@ -1,10 +1,12 @@
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 
 from game.board import ship_cells
 
 Cell = tuple[int, int]
 Placement = frozenset[Cell]
 Layout = tuple[Placement, ...]
+Feedback = tuple[str, int | None]
+Shot = tuple[Cell, str, int | None]
 
 
 def enumerate_layouts(
@@ -52,3 +54,36 @@ def enumerate_layouts(
                 )
 
     yield from extend((), frozenset(), -1)
+
+
+def predict_feedback(
+    layout: Layout, cell: Cell, previously_shot: set[Cell]
+) -> Feedback:
+    """Return the feedback for firing at an untried cell."""
+    for ship in layout:
+        if cell in ship:
+            if ship.difference(previously_shot) == {cell}:
+                return "sunk", len(ship)
+            return "hit", None
+
+    return "miss", None
+
+
+def compatible_layouts(
+    layouts: Iterable[Layout], shot_history: Iterable[Shot]
+) -> Iterator[Layout]:
+    """Yield layouts that reproduce all observed feedback in order."""
+    history = tuple(shot_history)
+
+    for layout in layouts:
+        previously_shot: set[Cell] = set()
+        for cell, outcome, sunk_length in history:
+            if predict_feedback(layout, cell, previously_shot) != (
+                outcome,
+                sunk_length,
+            ):
+                break
+
+            previously_shot.add(cell)
+        else:
+            yield layout
