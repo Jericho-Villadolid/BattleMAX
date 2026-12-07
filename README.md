@@ -52,3 +52,32 @@ consistent with the observed shots, with a budget of 25,000 placement
 checks per search. Each returned fleet contributes equally to the outcome
 estimates. The search can overrepresent layouts that share early placements,
 and it can return a partial or empty sample when it reaches the budget.
+
+## Expectimax opponent
+
+```bash
+python desktop.py --opponent expectimax --depth 2 --sample-size 32 --candidate-limit 6
+```
+
+Expectimax minimizes the expected number of its own shots needed to sink the
+opposing fleet. It shortlists shots by estimated hit probability and branches
+on miss, hit, or sunk with the reported ship length. Each branch keeps only the
+sampled fleets that would produce that feedback. All layouts in the current
+sample have equal weight.
+
+Every shot costs one. After a miss, search resumes at the AI's next opportunity
+to fire. A sunk fleet has zero remaining cost. After two shots of lookahead by
+default, the policy estimates remaining cost by simulating greedy shots using
+only the feedback that would be visible along each branch. Fleet sampling and
+candidate shortlisting make the result approximate. If the bounded sampler
+returns no layouts, the opponent fires at a random untried cell.
+
+### Demo timing
+
+Decision time includes layout filtering, any resampling, and search. The target
+is 0.5 seconds per decision.
+
+
+| Depth | Sample size | Candidate limit | Decisions | Median | Maximum | Over 0.5 s |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2 | 32 | 6 | 90 | 0.054046 s | 0.115374 s | 0 |
