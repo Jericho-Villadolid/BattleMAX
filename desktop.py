@@ -358,7 +358,7 @@ def draw_credits(screen, title_font, heading_font, hud_font, entries, page, butt
 DEFAULT_VOLUMES = {"music": 35, "sfx": 100}
 
 
-def volume_settings_path():
+def settings_file_path():
     if os.name == "nt":
         base = os.environ.get("LOCALAPPDATA")
         directory = Path(base) if base else Path.home() / "AppData" / "Local"
@@ -370,25 +370,26 @@ def volume_settings_path():
     return directory / "BattleMAX" / "settings.json"
 
 
-def load_volumes(path):
+def load_settings(path):
     volumes = DEFAULT_VOLUMES.copy()
     try:
         saved = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return volumes
+        return volumes, False
     except (OSError, ValueError) as error:
-        print(f"Could not read audio settings: {error}", flush=True)
-        return volumes
+        print(f"Could not read settings: {error}", flush=True)
+        return volumes, False
 
     if isinstance(saved, dict):
         for name in volumes:
             value = saved.get(name)
             if type(value) is int:
                 volumes[name] = max(0, min(100, value))
-    return volumes
+        return volumes, saved.get("reduced_motion") is True
+    return volumes, False
 
 
-def save_volumes(path, volumes):
+def save_settings(path, volumes, reduced_motion):
     temporary_path = None
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -396,11 +397,11 @@ def save_volumes(path, volumes):
             mode="w", encoding="utf-8", dir=path.parent, delete=False
         ) as output:
             temporary_path = Path(output.name)
-            json.dump(volumes, output)
+            json.dump({**volumes, "reduced_motion": reduced_motion}, output)
             output.write("\n")
         temporary_path.replace(path)
     except OSError as error:
-        print(f"Could not save audio settings: {error}", flush=True)
+        print(f"Could not save settings: {error}", flush=True)
         if temporary_path is not None:
             try:
                 temporary_path.unlink(missing_ok=True)
@@ -429,8 +430,8 @@ def main(
         clock = pygame.time.Clock()
         shot_frames = {}
         shot_sounds = {}
-        settings_path = volume_settings_path()
-        volumes = load_volumes(settings_path)
+        settings_path = settings_file_path()
+        volumes, fleet_visuals.reduced_motion = load_settings(settings_path)
         mixer_format = pygame.mixer.get_init()
         audio_available = mixer_format is not None
         if audio_available:
@@ -480,7 +481,8 @@ def main(
         def start_shot_effect(grid, cell, outcome):
             nonlocal next_shot_at, result_at
             started_at = pygame.time.get_ticks()
-            active_effects.append((grid, cell, outcome, started_at))
+            if not fleet_visuals.reduced_motion:
+                active_effects.append((grid, cell, outcome, started_at))
             sound = shot_sounds.get(outcome)
             effect_delay_ms = SHOT_EFFECTS[outcome][4]
             sound_duration_ms = (
@@ -515,7 +517,7 @@ def main(
         )
         settings_rows = tuple(
             pygame.Rect(button_left, 200 + index * 56, 200, 44)
-            for index in range(3)
+            for index in range(4)
         )
         settings_selected = 0
 
@@ -534,7 +536,12 @@ def main(
                     for sound in ui_sounds.values():
                         sound.set_volume(0.55 * value / 100)
             play_ui_sound("select")
-            save_volumes(settings_path, volumes)
+            save_settings(settings_path, volumes, fleet_visuals.reduced_motion)
+
+        def toggle_motion():
+            fleet_visuals.reduced_motion = not fleet_visuals.reduced_motion
+            save_settings(settings_path, volumes, fleet_visuals.reduced_motion)
+            play_ui_sound("confirm")
 
         ui_atlas_path = ASSET_DIR / "graphics" / "ui" / "large-tilemap.png"
         ui_atlas = pygame.image.load(str(ui_atlas_path)).convert_alpha()
@@ -562,7 +569,19 @@ def main(
             (label, key, pygame.Rect(MARGIN + index * 161, FLEET_GRID.bottom + 79, 149, 36))
             for index, (label, key) in enumerate(setup_actions)
         )
-        setup_font = pygame.font.Font(bold_font_path, 16)
+        result_button_left = (WINDOW_SIZE[0] - 310) // 2
+        result_buttons = tuple(
+            (
+                label,
+                key,
+                pygame.Rect(result_button_left + index * 161, FLEET_GRID.bottom + 79, 149, 36),
+            )
+            for index, (label, key) in enumerate((
+                ("Play Again", pygame.K_RETURN),
+                ("Main Menu", pygame.K_ESCAPE),
+            ))
+        )
+        control_font = pygame.font.Font(bold_font_path, 16)
         setup_button = make_menu_button(ui_atlas, 99, (149, 36))
         setup_hover = make_menu_button(ui_atlas, 66, (149, 36))
 
@@ -627,7 +646,7 @@ def main(
                 if menu_screen == "settings":
                     if event.type == pygame.KEYDOWN:
                         if event.key == pygame.K_ESCAPE or (
-                            event.key == pygame.K_RETURN and settings_selected == 2
+                            event.key == pygame.K_RETURN and settings_selected == 3
                         ):
                             play_ui_sound("back")
                             menu_screen = "main"
@@ -635,6 +654,10 @@ def main(
                             offset = 1 if event.key == pygame.K_DOWN else -1
                             settings_selected = (settings_selected + offset) % len(settings_rows)
                             play_ui_sound("select")
+                        elif settings_selected == 2 and event.key in (
+                            pygame.K_RETURN, pygame.K_LEFT, pygame.K_RIGHT
+                        ):
+                            toggle_motion()
                         elif settings_selected < 2 and event.key in (pygame.K_LEFT, pygame.K_RIGHT):
                             adjust_volume(settings_selected, 5 if event.key == pygame.K_RIGHT else -5)
                     elif event.type == pygame.MOUSEMOTION:
@@ -648,9 +671,11 @@ def main(
                         for index, rect in enumerate(settings_rows):
                             if rect.collidepoint(event.pos):
                                 settings_selected = index
-                                if index == 2:
+                                if index == 3:
                                     play_ui_sound("back")
                                     menu_screen = "main"
+                                elif index == 2:
+                                    toggle_motion()
                                 else:
                                     adjust_volume(index, -5 if event.pos[0] < rect.centerx else 5)
                                 break
@@ -714,12 +739,13 @@ def main(
                     continue
 
                 action_key = event.key if event.type == pygame.KEYDOWN else None
-                clicked_setup_button = False
-                if match is None and event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                    for _, key, rect in setup_buttons:
+                controls = setup_buttons if match is None else result_buttons if result_announced else ()
+                clicked_control = False
+                if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    for _, key, rect in controls:
                         if rect.collidepoint(event.pos):
                             action_key = key
-                            clicked_setup_button = True
+                            clicked_control = True
                             break
 
                 if action_key is not None:
@@ -748,7 +774,9 @@ def main(
                             player_board = Board()
                             direction = "H"
                             placement_error = ""
-                    elif result_announced and action_key == pygame.K_RETURN:
+                    elif result_announced and action_key in (pygame.K_RETURN, pygame.K_ESCAPE):
+                        return_to_menu = action_key == pygame.K_ESCAPE
+                        play_ui_sound("back" if return_to_menu else "confirm")
                         player_board = Board()
                         direction = "H"
                         placement_error = ""
@@ -759,9 +787,12 @@ def main(
                         next_shot_at = 0
                         result_at = None
                         result_announced = False
+                        if return_to_menu:
+                            menu_screen = "main"
+                            selected_button = 0
                         play_music(MENU_MUSIC, volumes["music"] / 100)
 
-                if clicked_setup_button:
+                if clicked_control:
                     continue
 
                 if event.type != pygame.MOUSEBUTTONDOWN or event.button != 1:
@@ -807,6 +838,7 @@ def main(
                     settings_labels = (
                         f"-   Music {volumes['music']:3}%   +",
                         f"-     SFX {volumes['sfx']:3}%   +",
+                        "Motion: Reduced" if fleet_visuals.reduced_motion else "Motion: Full",
                         "Back",
                     )
                     draw_menu(
@@ -917,7 +949,7 @@ def main(
                         status = "Final ship sinking..."
                     else:
                         result = "victory" if match.winner == 0 else "defeat"
-                        status = f"{result.upper()}  |  Press Enter to play again"
+                        status = f"{result.upper()}  |  Enter: Play Again   Esc: Main Menu"
                         if not result_announced:
                             result_announced = True
                             play_result_audio(
@@ -937,10 +969,11 @@ def main(
                 hud_font.render(detail, False, TEXT_COLOR),
                 (MARGIN, FLEET_GRID.bottom + 48),
             )
-            if match is None:
+            controls = setup_buttons if match is None else result_buttons if result_announced else ()
+            if controls:
                 mouse_position = pygame.mouse.get_pos()
-                for label, key, rect in setup_buttons:
-                    disabled = (
+                for label, key, rect in controls:
+                    disabled = match is None and (
                         (key == pygame.K_RETURN and not player_board.fleet_ready)
                         or (key == pygame.K_SPACE and player_board.fleet_ready)
                     )
@@ -950,7 +983,7 @@ def main(
                     color = GRID_COLOR if disabled else (
                         BACKGROUND_COLOR if hovered else TEXT_COLOR
                     )
-                    text = setup_font.render(label, False, color)
+                    text = control_font.render(label, False, color)
                     screen.blit(text, text.get_rect(center=rect.center))
 
             pygame.display.flip()
