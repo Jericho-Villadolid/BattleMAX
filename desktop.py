@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pygame
 
 from config import BOARD_SIZE, FLEET
-from game.board import Board
+from game.board import Board, can_place_ship, ship_cells
 from game.placement import build_random_board
 from ai.random_policy import choose_random_shot
 from game.engine import Match
@@ -407,6 +407,24 @@ def main(
             now = pygame.time.get_ticks()
             fleet_visuals.draw_player(screen, FLEET_GRID, player_board.ships, now)
             fleet_visuals.draw_enemy(screen, TARGET_GRID, now)
+            if match is None and not player_board.fleet_ready:
+                start = cell_at(FLEET_GRID, pygame.mouse.get_pos())
+                if start is not None:
+                    ship_index = len(player_board.ships)
+                    length = FLEET[ship_index]
+                    cells = ship_cells(start, length, direction)
+                    valid = can_place_ship(
+                        start, length, direction, player_board.occupied_cells
+                    )
+                    outline = (117, 213, 202) if valid else HIT_COLOR
+
+                    fleet_visuals.draw_placement_preview(
+                        screen, FLEET_GRID, ship_index, cells
+                    )
+                    for row, col in cells:
+                        if 0 <= row < BOARD_SIZE and 0 <= col < BOARD_SIZE:
+                            rect = cell_rect(FLEET_GRID, row, col)
+                            pygame.draw.rect(screen, outline, rect, width=2)
 
             if match is None:
                 detail = "Space to rotate   |   R to randomize   |   C to clear"

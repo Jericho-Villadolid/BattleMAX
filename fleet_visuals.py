@@ -98,3 +98,14 @@ class FleetVisuals:
             elapsed = now - started_at
             frame = self._sink_frame(frames, elapsed)
             self._blit(screen, grid, cells, frame)
+
+    def draw_placement_preview(self, screen, grid, ship_index, cells):
+        frame = self._frames(ship_index, cells).idle[0].copy()
+        frame.set_alpha(150)
+
+        previous_clip = screen.get_clip()
+        screen.set_clip(previous_clip.clip(grid))
+        try:
+            self._blit(screen, grid, cells, frame)
+        finally:
+            screen.set_clip(previous_clip)
