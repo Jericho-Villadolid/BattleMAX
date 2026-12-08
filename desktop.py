@@ -90,11 +90,18 @@ def build_board_surface():
     return board
 
 
-def draw_grid(screen, heading_font, hud_font, board_surface, grid, title):
+def ships_remaining(shot_history):
+    return len(FLEET) - sum(outcome == "sunk" for _, outcome, _ in shot_history)
+
+
+def draw_grid(screen, heading_font, hud_font, board_surface, grid, title, fleet_status=""):
     screen.blit(board_surface, grid.topleft)
 
     label = heading_font.render(title, False, TEXT_COLOR)
     screen.blit(label, label.get_rect(bottomleft=(grid.left, grid.top - 23)))
+    if fleet_status:
+        count = hud_font.render(fleet_status, False, TEXT_COLOR)
+        screen.blit(count, count.get_rect(bottomright=(grid.right, grid.top - 23)))
 
     for index in range(BOARD_SIZE):
         offset = index * CELL_SIZE + CELL_SIZE // 2
@@ -890,10 +897,25 @@ def main(
                     )
                     start_shot_effect(FLEET_GRID, cell, outcome)
 
+            player_shots = ()
+            computer_shots = ()
+            if match is None:
+                fleet_status = f"{len(player_board.ships)}/{len(FLEET)} placed"
+                target_status = ""
+            else:
+                player_shots = match.shot_history(0)
+                computer_shots = match.shot_history(1)
+                fleet_status = f"{ships_remaining(computer_shots)} ships left"
+                target_status = f"{ships_remaining(player_shots)} ships left"
+
             screen.fill(BACKGROUND_COLOR)
-            draw_grid(screen, button_font, hud_font, board_surface, FLEET_GRID, "Your fleet")
             draw_grid(
-                screen, button_font, hud_font, board_surface, TARGET_GRID, "Targeting grid"
+                screen, button_font, hud_font, board_surface, FLEET_GRID,
+                "Your fleet", fleet_status,
+            )
+            draw_grid(
+                screen, button_font, hud_font, board_surface, TARGET_GRID,
+                "Targeting grid", target_status,
             )
             now = pygame.time.get_ticks()
             fleet_visuals.draw_player(screen, FLEET_GRID, player_board.ships, now)
@@ -928,8 +950,7 @@ def main(
                     orientation = "horizontal" if direction == "H" else "vertical"
                     status = f"Click to place a length-{length} ship ({orientation})."
             else:
-                player_shots = match.shot_history(0)
-                draw_shots(screen, FLEET_GRID, match.shot_history(1))
+                draw_shots(screen, FLEET_GRID, computer_shots)
                 draw_shots(screen, TARGET_GRID, player_shots)
                 draw_turn_focus(screen, match, player_shots)
                 visible_effects = []
