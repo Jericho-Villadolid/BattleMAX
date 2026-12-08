@@ -1,3 +1,4 @@
+from pathlib import Path
 from random import Random
 from time import perf_counter
 from concurrent.futures import ThreadPoolExecutor
@@ -14,6 +15,9 @@ from ai.greedy_policy import GreedyPolicy
 from ai.expectimax_policy import ExpectimaxPolicy
 
 CELL_SIZE = 32
+ASSET_DIR = Path(__file__).resolve().parent / "assets"
+MISS_FRAME_MS = 50
+MISS_HANDOFF_MS = 300
 GRID_SIZE = BOARD_SIZE * CELL_SIZE
 MARGIN = 24
 GRID_TOP = 64
@@ -38,6 +42,18 @@ def cell_rect(grid, row, col):
         CELL_SIZE,
         CELL_SIZE,
     )
+
+
+def load_miss_frames():
+    path = ASSET_DIR / "graphics" / "effects" / "water-splash.png"
+    strip = pygame.image.load(str(path)).convert_alpha()
+    if strip.get_size() != (9 * CELL_SIZE, CELL_SIZE):
+        raise ValueError(f"Expected nine {CELL_SIZE}×{CELL_SIZE} frames in {path}")
+
+    return [
+        strip.subsurface((index * CELL_SIZE, 0, CELL_SIZE, CELL_SIZE))
+        for index in range(9)
+    ]
 
 
 def draw_grid(screen, font, grid, title, occupied_cells=frozenset()):
@@ -101,6 +117,22 @@ def main(
         pygame.display.set_caption("BattleMAX")
         font = pygame.font.Font(None, 30)
         clock = pygame.time.Clock()
+        miss_frames = load_miss_frames()
+        miss_sound = None
+        if pygame.mixer.get_init() is not None:
+            sound_path = ASSET_DIR / "audio" / "sfx" / "battle" / "shot_miss.wav"
+            miss_sound = pygame.mixer.Sound(str(sound_path))
+
+        miss_effect = None  # (grid, cell, started_at)
+        next_shot_at = 0
+
+        def start_miss_effect(grid, cell):
+            nonlocal miss_effect, next_shot_at
+            started_at = pygame.time.get_ticks()
+            miss_effect = (grid, cell, started_at)
+            next_shot_at = started_at + MISS_HANDOFF_MS
+            if miss_sound is not None:
+                miss_sound.play()
 
         placement_rng = Random()
         targeting_rng = Random()
@@ -147,6 +179,8 @@ def main(
                         placement_error = ""
                         match = None
                         last_shot = ""
+                        miss_effect = None
+                        next_shot_at = 0
 
                 if event.type != pygame.MOUSEBUTTONDOWN or event.button != 1:
                     continue
@@ -158,14 +192,25 @@ def main(
                             placement_error = ""
                         else:
                             placement_error = "Keep the ship on the grid and clear of other ships."
-                elif match.winner is None and match.turn == 0:
+                elif (
+                    match.winner is None
+                    and match.turn == 0
+                    and pygame.time.get_ticks() >= next_shot_at
+                ):
                     cell = cell_at(TARGET_GRID, event.pos)
                     tried = {shot_cell for shot_cell, _, _ in match.shot_history(0)}
                     if cell is not None and cell not in tried:
                         outcome, sunk_length = match.fire(0, cell)
                         last_shot = describe_shot(0, cell, outcome, sunk_length)
+                        if outcome == "miss":
+                            start_miss_effect(TARGET_GRID, cell)
 
-            if match is not None and match.winner is None and match.turn == 1:
+            if (
+                match is not None
+                and match.winner is None
+                and match.turn == 1
+                and pygame.time.get_ticks() >= next_shot_at
+            ):
                 if pending_shot is None:
                     history = match.shot_history(1)
                     if opponent == "expectimax":
@@ -181,6 +226,8 @@ def main(
                     pending_shot = None
                     outcome, sunk_length = match.fire(1, cell)
                     last_shot = describe_shot(1, cell, outcome, sunk_length)
+                    if outcome == "miss":
+                        start_miss_effect(FLEET_GRID, cell)
 
             screen.fill(BACKGROUND_COLOR)
             draw_grid(screen, font, FLEET_GRID, "Your fleet", player_board.occupied_cells)
@@ -199,6 +246,14 @@ def main(
             else:
                 draw_shots(screen, FLEET_GRID, match.shot_history(1))
                 draw_shots(screen, TARGET_GRID, match.shot_history(0))
+                if miss_effect is not None:
+                    grid, cell, started_at = miss_effect
+                    elapsed = pygame.time.get_ticks() - started_at
+                    frame_index = elapsed // MISS_FRAME_MS
+                    if frame_index < len(miss_frames):
+                        screen.blit(miss_frames[frame_index], cell_rect(grid, *cell))
+                    else:
+                        miss_effect = None
                 detail = last_shot
 
                 if match.winner is not None:
