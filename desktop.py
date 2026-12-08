@@ -554,6 +554,7 @@ def main(
         next_shot_at = 0
         result_at = None
         result_announced = False
+        show_opponent_stats = False
 
         paused_at = None
         paused_total = 0
@@ -679,7 +680,7 @@ def main(
             "Menu", pygame.K_ESCAPE,
             pygame.Rect(TARGET_GRID.right - 32, 14, 32, 32),
         )
-        result_button_left = (WINDOW_SIZE[0] - (3 * 149 + 2 * 12)) // 2
+        result_button_left = (WINDOW_SIZE[0] - (4 * 149 + 3 * 12)) // 2
         result_buttons = tuple(
             (
                 label,
@@ -690,6 +691,7 @@ def main(
                 ("Rematch", pygame.K_RETURN),
                 ("Reposition Fleet", pygame.K_p),
                 ("Main Menu", pygame.K_ESCAPE),
+                ("Opponent Stats", pygame.K_TAB),
             ))
         )
         control_font = pygame.font.Font(bold_font_path, 16)
@@ -735,6 +737,7 @@ def main(
             nonlocal match, player_board, selected_ship, direction, placement_error, last_shot
             nonlocal pending_shot, targeting_rng, next_shot_at, result_at, result_announced
             nonlocal paused_at, paused_total, last_shot_marker
+            nonlocal show_opponent_stats
 
             if pending_shot is not None:
                 pending_shot.cancel()
@@ -754,6 +757,7 @@ def main(
             result_announced = False
             paused_at = None
             paused_total = 0
+            show_opponent_stats = False
             play_music(MENU_MUSIC, volumes["music"] / 100)
 
         computer_board = None
@@ -997,6 +1001,9 @@ def main(
                             direction = "H"
                             placement_error = ""
                             play_ui_sound("back")
+                    elif result_announced and action_key == pygame.K_TAB:
+                        show_opponent_stats = not show_opponent_stats
+                        play_ui_sound("select")
                     elif result_announced and action_key in (
                         pygame.K_RETURN, pygame.K_p, pygame.K_ESCAPE
                     ):
@@ -1219,6 +1226,12 @@ def main(
                         result = "victory" if match.winner == 0 else "defeat"
                         status = "Victory" if result == "victory" else "Defeat"
                         accent = presentation.TEAL if result == "victory" else presentation.CORAL
+                        history = computer_shots if show_opponent_stats else player_shots
+                        side = opponent.title() if show_opponent_stats else "You"
+                        shots = len(history)
+                        hits = sum(outcome in ("hit", "sunk") for _, outcome, _ in history)
+                        accuracy = hits / shots if shots else 0
+                        detail = f"{side}  |  Shots: {shots}  |  Accuracy: {accuracy:.0%}"
                         if not result_announced:
                             result_announced = True
                             play_result_audio(
@@ -1227,7 +1240,7 @@ def main(
                 else:
                     status = "Your turn" if match.turn == 0 else "Computer's turn"
                     accent = presentation.TEAL if match.turn == 0 else SUNK_COLOR
-                    history = match.shot_history(match.turn)
+                    history = player_shots if match.turn == 0 else computer_shots
                     if history and history[-1][1] in ("hit", "sunk"):
                         status += " Shoot again." if match.turn == 0 else " Computer shoots again."
 
@@ -1242,6 +1255,8 @@ def main(
                         (key == pygame.K_RETURN and not player_board.fleet_ready)
                         or (key == pygame.K_SPACE and player_board.fleet_ready)
                     )
+                    if key == pygame.K_TAB:
+                        label = "Your Stats" if show_opponent_stats else "Opponent Stats"
                     draw_control(label, rect, disabled=disabled)
 
             display.present()
