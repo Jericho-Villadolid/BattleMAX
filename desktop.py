@@ -150,10 +150,13 @@ def make_menu_button(atlas, tile_x, size):
     return button
 
 
-def draw_main_menu(screen, title_font, button_font, buttons, button_images, selected):
+def draw_menu(
+    screen, title_font, button_font, buttons, button_images, selected, heading
+):
     screen.fill(BACKGROUND_COLOR)
-    title = title_font.render("BattleMAX", False, TEXT_COLOR)
+    title = title_font.render(heading, False, TEXT_COLOR)
     screen.blit(title, title.get_rect(center=(screen.get_width() // 2, 128)))
+
 
     for index, (label, rect) in enumerate(buttons):
         focused = index == selected
@@ -242,7 +245,13 @@ def main(
             make_menu_button(ui_atlas, 99, button_size),  # Idle
             make_menu_button(ui_atlas, 66, button_size),  # Selected
         )
-        show_main_menu = True
+        opponent_labels = ("Random", "Greedy", "Expectimax", "Back")
+        opponent_names = ("random", "greedy", "expectimax")
+        opponent_buttons = tuple(
+            (label, pygame.Rect(button_left, 180 + index * 54, 200, 44))
+            for index, label in enumerate(opponent_labels)
+        )
+        menu_screen = "main"
         selected_button = 0
         play_music(MENU_MUSIC)
 
@@ -260,26 +269,42 @@ def main(
                 if event.type == pygame.QUIT:
                     return
 
-                if show_main_menu:
-                    if event.type == pygame.MOUSEMOTION:
-                        for index, (_, rect) in enumerate(menu_buttons):
+                if menu_screen is not None:
+                    buttons = menu_buttons if menu_screen == "main" else opponent_buttons
+                    activated = None
+
+                    if event.type == pygame.KEYDOWN:
+                        if event.key == pygame.K_UP:
+                            selected_button = (selected_button - 1) % len(buttons)
+                        elif event.key == pygame.K_DOWN:
+                            selected_button = (selected_button + 1) % len(buttons)
+                        elif event.key == pygame.K_RETURN:
+                            activated = selected_button
+                        elif event.key == pygame.K_ESCAPE and menu_screen == "opponent":
+                            activated = len(opponent_buttons) - 1
+                    elif event.type == pygame.MOUSEMOTION:
+                        for index, (_, rect) in enumerate(buttons):
                             if rect.collidepoint(event.pos):
                                 selected_button = index
                                 break
-                    elif event.type == pygame.KEYDOWN:
-                        if event.key == pygame.K_UP:
-                            selected_button = (selected_button - 1) % len(menu_buttons)
-                        elif event.key == pygame.K_DOWN:
-                            selected_button = (selected_button + 1) % len(menu_buttons)
-                        elif event.key == pygame.K_RETURN:
-                            if selected_button == 1:
-                                return
-                            show_main_menu = False
                     elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                        if menu_buttons[1][1].collidepoint(event.pos):
-                            return
-                        if menu_buttons[0][1].collidepoint(event.pos):
-                            show_main_menu = False
+                        for index, (_, rect) in enumerate(buttons):
+                            if rect.collidepoint(event.pos):
+                                activated = index
+                                break
+
+                    if activated is not None:
+                        if menu_screen == "main":
+                            if activated == 1:
+                                return
+                            menu_screen = "opponent"
+                            selected_button = opponent_names.index(opponent)
+                        elif activated == len(opponent_buttons) - 1:
+                            menu_screen = "main"
+                            selected_button = 0
+                        else:
+                            opponent = opponent_names[activated]
+                            menu_screen = None
                     continue
 
                 if event.type == pygame.KEYDOWN:
@@ -336,14 +361,16 @@ def main(
                         last_shot = describe_shot(0, cell, outcome, sunk_length)
                         start_shot_effect(TARGET_GRID, cell, outcome)
 
-            if show_main_menu:
-                draw_main_menu(
+            if menu_screen is not None:
+                is_main_menu = menu_screen == "main"
+                draw_menu(
                     screen,
                     title_font,
                     button_font,
-                    menu_buttons,
+                    menu_buttons if is_main_menu else opponent_buttons,
                     button_images,
                     selected_button,
+                    "BattleMAX" if is_main_menu else "Select Opponent",
                 )
                 pygame.display.flip()
                 clock.tick(60)
