@@ -19,8 +19,12 @@ from ai.expectimax_policy import ExpectimaxPolicy
 CELL_SIZE = 32
 ASSET_DIR = Path(__file__).resolve().parent / "assets"
 MUSIC_DIR = ASSET_DIR / "audio" / "music"
-MENU_MUSIC = MUSIC_DIR / "Upbeat Sim Strategy Hospital.wav"
-BATTLE_MUSIC = MUSIC_DIR / "Rock'n Roll Beat Em All.wav"
+MENU_MUSIC = MUSIC_DIR / "menu_theme.wav"
+BATTLE_MUSIC = MUSIC_DIR / "battle_theme.wav"
+RESULT_MUSIC = {
+    "victory": MUSIC_DIR / "victory_theme.wav",
+    "defeat": MUSIC_DIR / "defeat_theme.wav",
+}
 # Sprite sheet, frame count, milliseconds per frame, WAV, next-shot delay.
 SHOT_EFFECTS = {
     "miss": ("water-splash.png", 9, 50, "shot_miss.wav", 300),
@@ -252,13 +256,6 @@ def main(
                 path = ASSET_DIR / "audio" / "sfx" / "battle" / sound_name
                 shot_sounds[outcome] = pygame.mixer.Sound(str(path))
         
-        result_sounds = {}
-        if audio_available:
-            battle_sfx = ASSET_DIR / "audio" / "sfx" / "battle"
-            for name in ("victory", "defeat"):
-                result_sounds[name] = pygame.mixer.Sound(
-                    str(battle_sfx / f"{name}.wav")
-                )
 
         result_at = None
         result_announced = False
@@ -529,11 +526,10 @@ def main(
                         if not result_announced:
                             result_announced = True
                             if audio_available:
-                                pygame.mixer.music.set_volume(0.12)
-                                sound = result_sounds[result]
-                                channel = pygame.mixer.find_channel(force=False)
-                                if channel is not None:
-                                    channel.play(sound)
+                                pygame.mixer.music.load(str(RESULT_MUSIC[result]))
+                                pygame.mixer.music.set_volume(0.35)
+                                pygame.mixer.music.play(loops=0)
+
                 else:
                     status = "Your turn." if match.turn == 0 else "Computer's turn."
                     history = match.shot_history(match.turn)
