@@ -157,26 +157,26 @@ def timed_policy(policy, history, rng):
     return cell
 
 
-def play_music(path, *, loops=-1):
+def play_music(path, volume, *, loops=-1):
     if pygame.mixer.get_init() is None:
         return
     pygame.mixer.music.load(str(path))
-    pygame.mixer.music.set_volume(0.35)
+    pygame.mixer.music.set_volume(volume)
     pygame.mixer.music.play(loops=loops)
 
 
-def play_result_audio(result):
+def play_result_audio(result, music_volume, sfx_volume):
     if pygame.mixer.get_init() is None:
         return
 
     theme = RESULT_MUSIC[result]
     try:
-        play_music(theme, loops=0)
+        play_music(theme, music_volume, loops=0)
         return
     except (OSError, pygame.error) as error:
         print(f"Could not play result theme {theme}: {error}", flush=True)
 
-    pygame.mixer.music.set_volume(0.12)
+    pygame.mixer.music.set_volume(music_volume * 0.35)
     fallback = ASSET_DIR / "audio" / "sfx" / "battle" / f"{result}.wav"
     try:
         sound = pygame.mixer.Sound(str(fallback))
@@ -184,6 +184,7 @@ def play_result_audio(result):
         print(f"Could not play result cue {fallback}: {error}", flush=True)
         return
 
+    sound.set_volume(sfx_volume)
     channel = pygame.mixer.find_channel(force=False)
     if channel is not None:
         channel.play(sound)
@@ -323,10 +324,32 @@ def main(
         button_font = pygame.font.Font(bold_font_path, 24)
 
         button_left = (WINDOW_SIZE[0] - 200) // 2
-        menu_buttons = (
-            ("Play", pygame.Rect(button_left, 200, 200, 44)),
-            ("Quit", pygame.Rect(button_left, 256, 200, 44)),
+        menu_buttons = tuple(
+            (label, pygame.Rect(button_left, 200 + index * 56, 200, 44))
+            for index, label in enumerate(("Play", "Settings", "Quit"))
         )
+        settings_rows = tuple(
+            pygame.Rect(button_left, 200 + index * 56, 200, 44)
+            for index in range(3)
+        )
+        volumes = {"music": 35, "sfx": 100}
+        settings_selected = 0
+
+        def adjust_volume(index, amount):
+            name = ("music", "sfx")[index]
+            value = max(0, min(100, volumes[name] + amount))
+            if value == volumes[name]:
+                return
+            volumes[name] = value
+            if audio_available:
+                if name == "music":
+                    pygame.mixer.music.set_volume(value / 100)
+                else:
+                    for sound in shot_sounds.values():
+                        sound.set_volume(value / 100)
+                    for sound in ui_sounds.values():
+                        sound.set_volume(0.55 * value / 100)
+            play_ui_sound("select")
         ui_atlas_path = ASSET_DIR / "graphics" / "ui" / "large-tilemap.png"
         ui_atlas = pygame.image.load(str(ui_atlas_path)).convert_alpha()
         button_size = menu_buttons[0][1].size
@@ -355,7 +378,7 @@ def main(
 
         menu_screen = "main"
         selected_button = 0
-        play_music(MENU_MUSIC)
+        play_music(MENU_MUSIC, volumes["music"] / 100)
 
         placement_rng = Random()
         targeting_rng = Random()
@@ -370,6 +393,38 @@ def main(
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     return
+
+                if menu_screen == "settings":
+                    if event.type == pygame.KEYDOWN:
+                        if event.key == pygame.K_ESCAPE or (
+                            event.key == pygame.K_RETURN and settings_selected == 2
+                        ):
+                            play_ui_sound("back")
+                            menu_screen = "main"
+                        elif event.key in (pygame.K_UP, pygame.K_DOWN):
+                            offset = 1 if event.key == pygame.K_DOWN else -1
+                            settings_selected = (settings_selected + offset) % len(settings_rows)
+                            play_ui_sound("select")
+                        elif settings_selected < 2 and event.key in (pygame.K_LEFT, pygame.K_RIGHT):
+                            adjust_volume(settings_selected, 5 if event.key == pygame.K_RIGHT else -5)
+                    elif event.type == pygame.MOUSEMOTION:
+                        for index, rect in enumerate(settings_rows):
+                            if rect.collidepoint(event.pos):
+                                if settings_selected != index:
+                                    play_ui_sound("select")
+                                settings_selected = index
+                                break
+                    elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                        for index, rect in enumerate(settings_rows):
+                            if rect.collidepoint(event.pos):
+                                settings_selected = index
+                                if index == 2:
+                                    play_ui_sound("back")
+                                    menu_screen = "main"
+                                else:
+                                    adjust_volume(index, -5 if event.pos[0] < rect.centerx else 5)
+                                break
+                    continue
 
                 if menu_screen is not None:
                     buttons = menu_buttons if menu_screen == "main" else opponent_buttons
@@ -400,11 +455,17 @@ def main(
 
                     if activated is not None:
                         if menu_screen == "main":
-                            if activated == 1:
+                            label = menu_buttons[activated][0]
+                            if label == "Quit":
                                 return
                             play_ui_sound("confirm")
-                            menu_screen = "opponent"
-                            selected_button = opponent_names.index(opponent)
+                            if label == "Settings":
+                                menu_screen = "settings"
+                                selected_button = activated
+                                settings_selected = 0
+                            else:
+                                menu_screen = "opponent"
+                                selected_button = opponent_names.index(opponent)
                         elif activated == len(opponent_buttons) - 1:
                             play_ui_sound("back")
                             menu_screen = "main"
@@ -429,7 +490,7 @@ def main(
                         if action_key == pygame.K_RETURN and player_board.fleet_ready:
                             computer_board = build_random_board(placement_rng)
                             match = Match(player_board, computer_board)
-                            play_music(BATTLE_MUSIC)
+                            play_music(BATTLE_MUSIC, volumes["music"] / 100)
                             if opponent == "expectimax":
                                 shot_policy = ExpectimaxPolicy(
                                     depth=depth,
@@ -461,7 +522,7 @@ def main(
                         next_shot_at = 0
                         result_at = None
                         result_announced = False
-                        play_music(MENU_MUSIC)
+                        play_music(MENU_MUSIC, volumes["music"] / 100)
 
                 if clicked_setup_button:
                     continue
@@ -495,15 +556,31 @@ def main(
 
             if menu_screen is not None:
                 is_main_menu = menu_screen == "main"
-                draw_menu(
-                    screen,
-                    title_font,
-                    button_font,
-                    menu_buttons if is_main_menu else opponent_buttons,
-                    button_images,
-                    selected_button,
-                    "BattleMAX" if is_main_menu else "Select Opponent",
-                )
+                if menu_screen == "settings":
+                    settings_labels = (
+                        f"-   Music {volumes['music']:3}%   +",
+                        f"-     SFX {volumes['sfx']:3}%   +",
+                        "Back",
+                    )
+                    draw_menu(
+                        screen,
+                        title_font,
+                        hud_font,
+                        tuple(zip(settings_labels, settings_rows)),
+                        button_images,
+                        settings_selected,
+                        "Settings",
+                    )
+                else:
+                    draw_menu(
+                        screen,
+                        title_font,
+                        button_font,
+                        menu_buttons if is_main_menu else opponent_buttons,
+                        button_images,
+                        selected_button,
+                        "BattleMAX" if is_main_menu else "Select Opponent",
+                    )
                 pygame.display.flip()
                 clock.tick(60)
                 continue
@@ -596,7 +673,9 @@ def main(
                         status = f"{result.upper()}  |  Press Enter to play again"
                         if not result_announced:
                             result_announced = True
-                            play_result_audio(result)
+                            play_result_audio(
+                                result, volumes["music"] / 100, volumes["sfx"] / 100
+                            )
                 else:
                     status = "Your turn." if match.turn == 0 else "Computer's turn."
                     history = match.shot_history(match.turn)
