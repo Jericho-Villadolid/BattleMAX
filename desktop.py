@@ -550,6 +550,7 @@ def main(
                     channel.play(sound)
 
         active_effects = []
+        last_shot_marker = None
         next_shot_at = 0
         result_at = None
         result_announced = False
@@ -562,7 +563,8 @@ def main(
             return now - paused_total
 
         def start_shot_effect(grid, cell, outcome):
-            nonlocal next_shot_at, result_at
+            nonlocal next_shot_at, result_at, last_shot_marker
+            last_shot_marker = (grid, cell)
             started_at = battle_ticks()
             if not fleet_visuals.reduced_motion:
                 active_effects.append((grid, cell, outcome, started_at))
@@ -731,7 +733,7 @@ def main(
         def reset_match():
             nonlocal match, player_board, selected_ship, direction, placement_error, last_shot
             nonlocal pending_shot, targeting_rng, next_shot_at, result_at, result_announced
-            nonlocal paused_at, paused_total
+            nonlocal paused_at, paused_total, last_shot_marker
 
             if pending_shot is not None:
                 pending_shot.cancel()
@@ -744,6 +746,7 @@ def main(
             placement_error = ""
             last_shot = ""
             active_effects.clear()
+            last_shot_marker = None
             fleet_visuals.reset()
             next_shot_at = 0
             result_at = None
@@ -1176,6 +1179,16 @@ def main(
                         screen.blit(frames[frame_index], cell_rect(grid, *cell))
                         visible_effects.append(effect)
                 active_effects[:] = visible_effects
+                if last_shot_marker is not None:
+                    grid, (row, col) = last_shot_marker
+                    rect = cell_rect(grid, row, col).inflate(-4, -4)
+                    for x, dx in ((rect.left, 1), (rect.right - 1, -1)):
+                        for y, dy in ((rect.top, 1), (rect.bottom - 1, -1)):
+                            pygame.draw.lines(
+                                screen, TEXT_COLOR, False,
+                                [(x + 5 * dx, y), (x, y), (x, y + 5 * dy)],
+                                width=2,
+                            )
                 detail = last_shot
 
                 if match.winner is not None:
