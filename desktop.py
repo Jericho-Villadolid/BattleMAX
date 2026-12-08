@@ -11,6 +11,7 @@ from game.board import Board
 from game.placement import build_random_board
 from ai.random_policy import choose_random_shot
 from game.engine import Match
+from fleet_visuals import FleetVisuals
 from argparse import ArgumentParser
 from ai.greedy_policy import GreedyPolicy
 from ai.expectimax_policy import ExpectimaxPolicy
@@ -33,7 +34,6 @@ GRID_TOP = 64
 FLEET_GRID = pygame.Rect(MARGIN, GRID_TOP, GRID_SIZE, GRID_SIZE)
 TARGET_GRID = FLEET_GRID.move(GRID_SIZE + MARGIN, 0)
 WINDOW_SIZE = (TARGET_GRID.right + MARGIN, FLEET_GRID.bottom + 88)
-SHIP_COLOR = (54, 146, 123)
 BACKGROUND_COLOR = (17, 27, 43)
 WATER_COLOR = (28, 57, 79)
 GRID_COLOR = (79, 112, 135)
@@ -65,15 +65,14 @@ def load_shot_frames(filename, frame_count):
     ]
 
 
-def draw_grid(screen, font, grid, title, occupied_cells=frozenset()):
+def draw_grid(screen, font, grid, title):
     label = font.render(title, True, TEXT_COLOR)
     screen.blit(label, (grid.left, grid.top - label.get_height() - 12))
 
     for row in range(BOARD_SIZE):
         for col in range(BOARD_SIZE):
             rect = cell_rect(grid, row, col)
-            color = SHIP_COLOR if (row, col) in occupied_cells else WATER_COLOR
-            pygame.draw.rect(screen, color, rect)
+            pygame.draw.rect(screen, WATER_COLOR, rect)
             pygame.draw.rect(screen, GRID_COLOR, rect, width=1)
 
 
@@ -150,13 +149,10 @@ def make_menu_button(atlas, tile_x, size):
     return button
 
 
-def draw_menu(
-    screen, title_font, button_font, buttons, button_images, selected, heading
-):
+def draw_menu(screen, title_font, button_font, buttons, button_images, selected, heading):
     screen.fill(BACKGROUND_COLOR)
     title = title_font.render(heading, False, TEXT_COLOR)
     screen.blit(title, title.get_rect(center=(screen.get_width() // 2, 128)))
-
 
     for index, (label, rect) in enumerate(buttons):
         focused = index == selected
@@ -182,6 +178,7 @@ def main(
     try:
         screen = pygame.display.set_mode(WINDOW_SIZE)
         pygame.display.set_caption("BattleMAX")
+        fleet_visuals = FleetVisuals(ASSET_DIR / "graphics" / "ships", CELL_SIZE, FLEET)
         font = pygame.font.Font(None, 30)
         clock = pygame.time.Clock()
         shot_frames = {}
@@ -245,11 +242,10 @@ def main(
             make_menu_button(ui_atlas, 99, button_size),  # Idle
             make_menu_button(ui_atlas, 66, button_size),  # Selected
         )
-        opponent_labels = ("Random", "Greedy", "Expectimax", "Back")
         opponent_names = ("random", "greedy", "expectimax")
         opponent_buttons = tuple(
             (label, pygame.Rect(button_left, 180 + index * 54, 200, 44))
-            for index, label in enumerate(opponent_labels)
+            for index, label in enumerate(("Random", "Greedy", "Expectimax", "Back"))
         )
         menu_screen = "main"
         selected_button = 0
@@ -272,7 +268,6 @@ def main(
                 if menu_screen is not None:
                     buttons = menu_buttons if menu_screen == "main" else opponent_buttons
                     activated = None
-
                     if event.type == pygame.KEYDOWN:
                         if event.key == pygame.K_UP:
                             selected_button = (selected_button - 1) % len(buttons)
@@ -340,6 +335,7 @@ def main(
                         match = None
                         last_shot = ""
                         active_effects.clear()
+                        fleet_visuals.reset()
                         next_shot_at = 0
                         play_music(MENU_MUSIC)
 
@@ -359,6 +355,9 @@ def main(
                     if cell is not None and cell not in tried:
                         outcome, sunk_length = match.fire(0, cell)
                         last_shot = describe_shot(0, cell, outcome, sunk_length)
+                        fleet_visuals.record_shot(
+                            0, computer_board, cell, outcome, pygame.time.get_ticks()
+                        )
                         start_shot_effect(TARGET_GRID, cell, outcome)
 
             if menu_screen is not None:
@@ -397,11 +396,17 @@ def main(
                     pending_shot = None
                     outcome, sunk_length = match.fire(1, cell)
                     last_shot = describe_shot(1, cell, outcome, sunk_length)
+                    fleet_visuals.record_shot(
+                        1, player_board, cell, outcome, pygame.time.get_ticks()
+                    )
                     start_shot_effect(FLEET_GRID, cell, outcome)
 
             screen.fill(BACKGROUND_COLOR)
-            draw_grid(screen, font, FLEET_GRID, "Your fleet", player_board.occupied_cells)
+            draw_grid(screen, font, FLEET_GRID, "Your fleet")
             draw_grid(screen, font, TARGET_GRID, "Targeting grid")
+            now = pygame.time.get_ticks()
+            fleet_visuals.draw_player(screen, FLEET_GRID, player_board.ships, now)
+            fleet_visuals.draw_enemy(screen, TARGET_GRID, now)
 
             if match is None:
                 detail = "Space to rotate   |   R to randomize   |   C to clear"
@@ -416,7 +421,6 @@ def main(
             else:
                 draw_shots(screen, FLEET_GRID, match.shot_history(1))
                 draw_shots(screen, TARGET_GRID, match.shot_history(0))
-                now = pygame.time.get_ticks()
                 visible_effects = []
                 for effect in active_effects:
                     grid, cell, outcome, started_at = effect
