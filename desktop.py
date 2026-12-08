@@ -251,12 +251,23 @@ def main(
             if audio_available:
                 path = ASSET_DIR / "audio" / "sfx" / "battle" / sound_name
                 shot_sounds[outcome] = pygame.mixer.Sound(str(path))
+        
+        result_sounds = {}
+        if audio_available:
+            battle_sfx = ASSET_DIR / "audio" / "sfx" / "battle"
+            for name in ("victory", "defeat"):
+                result_sounds[name] = pygame.mixer.Sound(
+                    str(battle_sfx / f"{name}.wav")
+                )
+
+        result_at = None
+        result_announced = False
 
         active_effects = []
         next_shot_at = 0
 
         def start_shot_effect(grid, cell, outcome):
-            nonlocal next_shot_at
+            nonlocal next_shot_at, result_at
             started_at = pygame.time.get_ticks()
             active_effects.append((grid, cell, outcome, started_at))
             sound = shot_sounds.get(outcome)
@@ -265,6 +276,8 @@ def main(
                 round(sound.get_length() * 1000) if sound is not None else 0
             )
             next_shot_at = started_at + max(effect_delay_ms, sound_duration_ms) + 80
+            if match.winner is not None:
+                result_at = started_at + max(1000, sound_duration_ms)
 
             if sound is not None:
                 channel = pygame.mixer.find_channel(force=False)
@@ -373,7 +386,7 @@ def main(
                             player_board = Board()
                             direction = "H"
                             placement_error = ""
-                    elif match.winner is not None and event.key == pygame.K_RETURN:
+                    elif result_announced and event.key == pygame.K_RETURN:
                         player_board = Board()
                         direction = "H"
                         placement_error = ""
@@ -382,6 +395,8 @@ def main(
                         active_effects.clear()
                         fleet_visuals.reset()
                         next_shot_at = 0
+                        result_at = None
+                        result_announced = False
                         play_music(MENU_MUSIC)
 
                 if event.type != pygame.MOUSEBUTTONDOWN or event.button != 1:
@@ -505,8 +520,20 @@ def main(
                 detail = last_shot
 
                 if match.winner is not None:
-                    winner = "You win!" if match.winner == 0 else "Computer wins!"
-                    status = f"{winner} Press Enter to place a new fleet."
+                    if result_at is not None and now < result_at:
+                        status = "Final ship sinking..."
+                    else:
+                        result = "victory" if match.winner == 0 else "defeat"
+                        status = f"{result.upper()}  |  Press Enter to play again"
+
+                        if not result_announced:
+                            result_announced = True
+                            if audio_available:
+                                pygame.mixer.music.set_volume(0.12)
+                                sound = result_sounds[result]
+                                channel = pygame.mixer.find_channel(force=False)
+                                if channel is not None:
+                                    channel.play(sound)
                 else:
                     status = "Your turn." if match.turn == 0 else "Computer's turn."
                     history = match.shot_history(match.turn)
