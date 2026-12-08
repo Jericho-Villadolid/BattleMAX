@@ -65,15 +65,39 @@ def load_shot_frames(filename, frame_count):
     ]
 
 
-def draw_grid(screen, font, grid, title):
-    label = font.render(title, True, TEXT_COLOR)
-    screen.blit(label, (grid.left, grid.top - label.get_height() - 12))
+def build_board_surface():
+    path = ASSET_DIR / "graphics" / "boards" / "ocean" / "water_tile.png"
+    tile = pygame.image.load(str(path)).convert()
+
+    board = pygame.Surface((GRID_SIZE, GRID_SIZE)).convert()
+    board.fill(WATER_COLOR)
 
     for row in range(BOARD_SIZE):
         for col in range(BOARD_SIZE):
-            rect = cell_rect(grid, row, col)
-            pygame.draw.rect(screen, WATER_COLOR, rect)
-            pygame.draw.rect(screen, GRID_COLOR, rect, width=1)
+            rect = pygame.Rect(col * CELL_SIZE, row * CELL_SIZE, CELL_SIZE, CELL_SIZE)
+            board.blit(tile, rect)
+            pygame.draw.rect(board, GRID_COLOR, rect, width=1)
+
+    return board
+
+
+def draw_grid(screen, font, coordinate_font, board_surface, grid, title):
+    screen.blit(board_surface, grid.topleft)
+
+    label = font.render(title, True, TEXT_COLOR)
+    screen.blit(label, label.get_rect(bottomleft=(grid.left, grid.top - 23)))
+
+    for index in range(BOARD_SIZE):
+        offset = index * CELL_SIZE + CELL_SIZE // 2
+
+        column = coordinate_font.render(str(index + 1), False, TEXT_COLOR)
+        screen.blit(
+            column,
+            column.get_rect(midbottom=(grid.left + offset, grid.top - 3)),
+        )
+
+        row = coordinate_font.render(chr(ord("A") + index), False, TEXT_COLOR)
+        screen.blit(row, row.get_rect(midright=(grid.left - 5, grid.top + offset)))
 
 
 def cell_at(grid, position):
@@ -177,6 +201,10 @@ def main(
     executor = ThreadPoolExecutor(max_workers=1)
     try:
         screen = pygame.display.set_mode(WINDOW_SIZE)
+        board_surface = build_board_surface()
+        coordinate_font = pygame.font.Font(
+            str(ASSET_DIR / "fonts" / "PixelOperatorMono.ttf"), 16
+        )
         pygame.display.set_caption("BattleMAX")
         fleet_visuals = FleetVisuals(ASSET_DIR / "graphics" / "ships", CELL_SIZE, FLEET)
         font = pygame.font.Font(None, 30)
@@ -402,8 +430,10 @@ def main(
                     start_shot_effect(FLEET_GRID, cell, outcome)
 
             screen.fill(BACKGROUND_COLOR)
-            draw_grid(screen, font, FLEET_GRID, "Your fleet")
-            draw_grid(screen, font, TARGET_GRID, "Targeting grid")
+            draw_grid(screen, font, coordinate_font, board_surface, FLEET_GRID, "Your fleet")
+            draw_grid(
+                screen, font, coordinate_font, board_surface, TARGET_GRID, "Targeting grid"
+            )
             now = pygame.time.get_ticks()
             fleet_visuals.draw_player(screen, FLEET_GRID, player_board.ships, now)
             fleet_visuals.draw_enemy(screen, TARGET_GRID, now)
