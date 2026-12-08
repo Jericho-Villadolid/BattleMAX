@@ -4,7 +4,7 @@ BattleMAX is a single-player Battleship game with a 10×10 board, SNES-inspired 
 
 ## Quick start
 
-Use Python 3.10 or newer. Clone the desktop branch and run these commands from the repository root:
+Use Python 3.10 or newer. Clone the game polish branch, then install the dependencies and launch the desktop game.
 
 ```sh
 git clone --branch feature/game-polish https://github.com/Jericho-Villadolid/BattleMAX.git
@@ -18,33 +18,36 @@ If you already have the repository, run `git fetch origin` and `git switch featu
 ## Play the desktop game
 
 1. Open **Play** and choose **Random**, **Greedy**, or **Expectimax**.
-2. Click **Your fleet** to place ships. The preview shows the next ship's position and orientation, and marks invalid placements. Use **Randomize** to fill the board at once.
-3. Select **Start Battle** once all five ships are placed. You fire first. Click an untried cell on the **Targeting grid**.
+2. Select any ship in the **Fleet roster** and click a cell on **Your fleet** to place it. The preview shows the ship's orientation and marks invalid placements. The next available ship is selected automatically. Click a placed ship in the roster to retrieve it, or choose **Randomize** to fill the board.
+3. Select **Start Battle** after placing all five ships. You fire first. Click an untried cell on the **Targeting grid**, or aim with the arrow keys and press Enter.
 4. A hit or sink earns another shot unless it ends the match. A miss passes the turn. Sink all five opposing ships to win.
-5. After the final sink, choose **Play Again** to set up another fleet against the same opponent, or **Main Menu** to choose a different one.
+5. After the match, switch between **Opponent Stats** and **Your Stats** to compare shots fired and accuracy. Choose **Rematch** to keep your fleet and face a fresh enemy layout, **Reposition Fleet** to return to setup, or **Main Menu** to leave the match.
 
-The highlighted grid shows whose turn it is. Each board shows how many ships remain, and the shot log names the last coordinate and outcome. Enemy hulls appear only after they sink.
+The highlighted grid shows whose turn it is. Each board shows how many ships remain, and the shot log reports the latest coordinate and outcome. Enemy hulls appear only after they sink.
 
 ### Controls
 
 | Action | Mouse | Keyboard |
 | --- | --- | --- |
 | Navigate the main menu or opponent list | Hover and click | Up / Down, then Enter |
-| Place a ship or fire | Click the appropriate grid | — |
-| Rotate the next ship | **Rotate** | Space |
+| Select or retrieve a ship | Click its row in the **Fleet roster** | — |
+| Place the selected ship | Click **Your fleet** | — |
+| Rotate the selected ship | **Rotate** | Space |
 | Randomize or clear your fleet | **Randomize** or **Clear** | R or C |
-| Undo the last placement | Hook-arrow button in the fleet roster | Backspace |
 | Start battle | **Start Battle** | Enter |
-| Open or close fleet setup options | Top-right menu button | Esc |
-| Pause or resume during a match | **Pause** or **Resume** | Esc, or Enter to resume |
-| Play again or return to the main menu | **Play Again** or **Main Menu** | Enter or Esc |
+| Aim and fire | Click an untried cell on the **Targeting grid** | Arrow keys, then Enter |
+| Open or close **Game Options** during setup or battle | Top-right menu button or **Back** | Esc |
+| Switch post-match stats | **Opponent Stats** or **Your Stats** | Tab |
+| Rematch, reposition, or return to the main menu | **Rematch**, **Reposition Fleet**, or **Main Menu** | Enter, P, or Esc |
 
 ### Presentation and settings
 
 - Animated pixel-art ships bob on the water, flash on impact, and sink when destroyed. Wreck outlines and persistent shot markers keep the board readable after the effects finish.
-- The main menu includes **How to Play**, **Settings**, and **Credits**. During fleet placement, the top-right menu opens **Game Options** without clearing your fleet.
-- **Music** and **Sound effects** have separate volume controls. **Reduced Motion** disables ship bobbing, hit flashes, and animated shot effects while keeping shot markers and sunk ships visible. The game remembers these settings between launches.
-- Asset sources and licenses are listed in [`assets/CREDITS.md`](assets/CREDITS.md).
+- The game has menu and battle music, distinct victory and defeat themes, and UI and combat sound effects. Adjust **Music** and **Sound effects** separately in **Settings** or **Game Options**.
+- The **Motion** setting switches between **Full** and **Reduced**. Reduced motion limits animation while keeping shot markers and sunk ships visible.
+- **Display mode** offers **Windowed**, **Fullscreen**, and **Borderless**. Fullscreen and borderless use whole-number scaling to keep pixels evenly sized, with an ocean backdrop around the game area when space remains.
+- Volume, motion, and display settings persist between launches.
+- Asset sources and licenses are listed in [Asset Credits](assets/CREDITS.md).
 
 ## AI opponents
 
@@ -99,4 +102,3 @@ The benchmark runs Random, Greedy, and Expectimax independently against the same
 - `benchmark-results/benchmark-final.json` records seeds, policy settings, shots to sink, and decision times.
 - `benchmark-results/benchmark-summary.md` summarizes the policies and reports the paired Expectimax-minus-Greedy result with a 95% bootstrap interval. A negative difference means Expectimax used fewer shots.
 
-The fixed settings and seeds reproduce the shot counts and paired interval.
