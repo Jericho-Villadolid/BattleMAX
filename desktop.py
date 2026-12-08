@@ -236,6 +236,43 @@ def draw_menu(screen, title_font, button_font, buttons, button_images, selected,
         screen.blit(text, text.get_rect(center=rect.center))
 
 
+def draw_how_to_play(screen, title_font, heading_font, hud_font, back_button, back_image):
+    screen.fill(BACKGROUND_COLOR)
+    center_x = screen.get_width() // 2
+    title = title_font.render("How to Play", False, TEXT_COLOR)
+    screen.blit(title, title.get_rect(center=(center_x, 65)))
+
+    sections = (
+        ("Place your fleet", (
+            "Click your grid to place each ship. Space rotates it.",
+            "Use Randomize for a full fleet, then select Start Battle.",
+        )),
+        ("Fire at the enemy", (
+            "Click an untried cell on the targeting grid.",
+            "A hit or sink earns another shot. A miss passes the turn.",
+        )),
+        ("Win the battle", (
+            "Sink every enemy ship before your opponent sinks yours.",
+            "Enemy ships are revealed when they sink.",
+        )),
+    )
+    for index, (heading, lines) in enumerate(sections):
+        panel = pygame.Rect(0, 112 + index * 96, 590, 83)
+        panel.centerx = center_x
+        pygame.draw.rect(screen, WATER_COLOR, panel)
+        pygame.draw.rect(screen, GRID_COLOR, panel, width=1)
+        title = heading_font.render(heading, False, SUNK_COLOR)
+        screen.blit(title, (panel.left + 16, panel.top + 9))
+        for line_index, line in enumerate(lines):
+            text = hud_font.render(line, False, TEXT_COLOR)
+            screen.blit(text, (panel.left + 16, panel.top + 36 + line_index * 19))
+
+    screen.blit(back_image, back_button)
+    pygame.draw.rect(screen, SUNK_COLOR, back_button.inflate(6, 6), width=2)
+    text = heading_font.render("Back", False, BACKGROUND_COLOR)
+    screen.blit(text, text.get_rect(center=back_button.center))
+
+
 def main(
     opponent: str = "random",
     *,
@@ -326,8 +363,9 @@ def main(
         button_left = (WINDOW_SIZE[0] - 200) // 2
         menu_buttons = tuple(
             (label, pygame.Rect(button_left, 200 + index * 56, 200, 44))
-            for index, label in enumerate(("Play", "Settings", "Quit"))
+            for index, label in enumerate(("Play", "How to Play", "Settings", "Quit"))
         )
+        help_back_button = pygame.Rect(button_left, 408, 200, 44)
         settings_rows = tuple(
             pygame.Rect(button_left, 200 + index * 56, 200, 44)
             for index in range(3)
@@ -393,6 +431,21 @@ def main(
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     return
+
+                if menu_screen == "help":
+                    back_key = event.type == pygame.KEYDOWN and event.key in (
+                        pygame.K_ESCAPE,
+                        pygame.K_RETURN,
+                    )
+                    back_click = (
+                        event.type == pygame.MOUSEBUTTONDOWN
+                        and event.button == 1
+                        and help_back_button.collidepoint(event.pos)
+                    )
+                    if back_key or back_click:
+                        play_ui_sound("back")
+                        menu_screen = "main"
+                    continue
 
                 if menu_screen == "settings":
                     if event.type == pygame.KEYDOWN:
@@ -463,6 +516,9 @@ def main(
                                 menu_screen = "settings"
                                 selected_button = activated
                                 settings_selected = 0
+                            elif label == "How to Play":
+                                menu_screen = "help"
+                                selected_button = activated
                             else:
                                 menu_screen = "opponent"
                                 selected_button = opponent_names.index(opponent)
@@ -556,7 +612,12 @@ def main(
 
             if menu_screen is not None:
                 is_main_menu = menu_screen == "main"
-                if menu_screen == "settings":
+                if menu_screen == "help":
+                    draw_how_to_play(
+                        screen, title_font, button_font, hud_font,
+                        help_back_button, button_images[1],
+                    )
+                elif menu_screen == "settings":
                     settings_labels = (
                         f"-   Music {volumes['music']:3}%   +",
                         f"-     SFX {volumes['sfx']:3}%   +",
