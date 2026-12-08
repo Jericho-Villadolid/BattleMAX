@@ -38,6 +38,13 @@ class Board:
         self.occupied_cells.update(cells)
         return True
 
+    def undo_placement(self):
+        if not self.ships or self.shots_received:
+            return None
+        cells = self.ships.pop()
+        self.occupied_cells.difference_update(cells)
+        return cells
+
     def receive_shot(self, cell):
         if not fits_on_board([cell]):
             raise ValueError("Shot is outside the board.")

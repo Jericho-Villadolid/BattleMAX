@@ -244,7 +244,10 @@ def make_menu_button(atlas, tile_x, size):
     return button
 
 
-def draw_menu(screen, title_font, button_font, hud_font, buttons, button_images, selected, heading, backdrop):
+def draw_menu(
+    screen, title_font, button_font, hud_font, buttons, button_images, selected,
+    heading, backdrop, *, enabled=None,
+):
     screen.blit(backdrop, (0, 0))
     title = title_font.render(heading, False, TEXT_COLOR)
     screen.blit(title, (28, 65))
@@ -253,12 +256,13 @@ def draw_menu(screen, title_font, button_font, hud_font, buttons, button_images,
         presentation.draw_opponent_details(screen, button_font, hud_font, buttons[selected][0])
 
     for index, (label, rect) in enumerate(buttons):
-        focused = index == selected
+        available = enabled is None or enabled[index]
+        focused = available and index == selected
         screen.blit(button_images[1 if focused else 0], rect)
         if focused:
             pygame.draw.rect(screen, SUNK_COLOR, rect.inflate(6, 6), width=2)
 
-        label_color = BACKGROUND_COLOR if focused else TEXT_COLOR
+        label_color = BACKGROUND_COLOR if focused or not available else TEXT_COLOR
         text = button_font.render(label, False, label_color)
         screen.blit(text, text.get_rect(center=rect.center))
 
@@ -358,40 +362,48 @@ def fit_credit_text(font, text, width):
     return text.rstrip() + "..."
 
 
-def draw_credits(screen, title_font, heading_font, hud_font, entries, page, buttons, images):
-    screen.fill(BACKGROUND_COLOR)
-    title = title_font.render("Credits", False, TEXT_COLOR)
-    screen.blit(title, title.get_rect(center=(screen.get_width() // 2, 65)))
+def draw_credits(screen, title_font, heading_font, hud_font, entries, page, buttons, images, backdrop):
+    page_count = max(1, (len(entries) + CREDITS_PER_PAGE - 1) // CREDITS_PER_PAGE)
+    enabled = (True, page > 0, page + 1 < page_count)
+    mouse_position = pygame.mouse.get_pos()
+    selected = next(
+        (index for index, (_, rect) in enumerate(buttons)
+         if enabled[index] and rect.collidepoint(mouse_position)),
+        0,
+    )
+    draw_menu(
+        screen, title_font, heading_font, hud_font, buttons, images, selected,
+        "Credits", backdrop, enabled=enabled,
+    )
+
+    panel = pygame.Rect(294, 65, screen.get_width() - 332, 390)
+    pygame.draw.rect(screen, presentation.PANEL, panel)
+    pygame.draw.rect(screen, presentation.EDGE, panel, width=1)
+    pygame.draw.rect(screen, presentation.TEAL, (panel.x, panel.y, panel.width, 2))
+    header = heading_font.render("Asset credits", False, TEXT_COLOR)
+    screen.blit(header, (panel.x + 16, panel.y + 13))
+    page_label = hud_font.render(f"{page + 1} / {page_count}", False, presentation.MUTED)
+    screen.blit(page_label, page_label.get_rect(topright=(panel.right - 16, panel.y + 18)))
 
     if entries:
         start = page * CREDITS_PER_PAGE
         for index, (name, creator, license_name) in enumerate(entries[start:start + CREDITS_PER_PAGE]):
-            panel = pygame.Rect(0, 111 + index * 64, 590, 55)
-            panel.centerx = screen.get_width() // 2
-            pygame.draw.rect(screen, WATER_COLOR, panel)
-            pygame.draw.rect(screen, GRID_COLOR, panel, width=1)
-            name = fit_credit_text(heading_font, name, panel.width - 32)
-            detail = fit_credit_text(hud_font, f"{creator}  |  {license_name}", panel.width - 32)
-            screen.blit(heading_font.render(name, False, TEXT_COLOR), (panel.left + 16, panel.top + 6))
-            screen.blit(hud_font.render(detail, False, TEXT_COLOR), (panel.left + 16, panel.top + 32))
+            row = pygame.Rect(panel.x + 13, panel.y + 54 + index * 77, panel.width - 26, 69)
+            pygame.draw.rect(screen, presentation.INSET, row)
+            pygame.draw.rect(screen, presentation.EDGE, row, width=1)
+            for offset, font, text, color in (
+                (6, heading_font, name, TEXT_COLOR),
+                (32, hud_font, creator, presentation.MUTED),
+                (49, hud_font, license_name, presentation.TEAL),
+            ):
+                text = fit_credit_text(font, text, row.width - 24)
+                screen.blit(font.render(text, False, color), (row.x + 12, row.y + offset))
     else:
-        text = hud_font.render("See assets/CREDITS.md for asset credits.", False, TEXT_COLOR)
-        screen.blit(text, text.get_rect(center=(screen.get_width() // 2, 175)))
+        text = hud_font.render("No asset credits found.", False, presentation.MUTED)
+        screen.blit(text, (panel.x + 16, panel.y + 62))
 
-    page_count = max(1, (len(entries) + CREDITS_PER_PAGE - 1) // CREDITS_PER_PAGE)
-    footer = hud_font.render(
-        f"Page {page + 1} of {page_count}  |  Full credits: assets/CREDITS.md",
-        False,
-        TEXT_COLOR,
-    )
-    screen.blit(footer, footer.get_rect(center=(screen.get_width() // 2, 382)))
-    mouse_position = pygame.mouse.get_pos()
-    for (label, rect), enabled in zip(buttons, (page > 0, True, page + 1 < page_count)):
-        hovered = enabled and rect.collidepoint(mouse_position)
-        screen.blit(images[1 if hovered else 0], rect)
-        color = BACKGROUND_COLOR if hovered or not enabled else TEXT_COLOR
-        text = hud_font.render(label, False, color)
-        screen.blit(text, text.get_rect(center=rect.center))
+    for y, hint in ((347, "Left / Right: Page"), (373, "Esc / Enter: Back"), (421, "assets/CREDITS.md")):
+        screen.blit(hud_font.render(hint, False, presentation.MUTED), (28, y))
 
 
 DEFAULT_VOLUMES = {"music": 35, "sfx": 100}
@@ -567,16 +579,20 @@ def main(
         credit_entries = load_credits(ASSET_DIR / "CREDITS.md")
         credit_page = 0
         credit_last_page = max(0, (len(credit_entries) - 1) // CREDITS_PER_PAGE)
-        credits_left = (WINDOW_SIZE[0] - 392) // 2
         credit_buttons = tuple(
-            (label, pygame.Rect(credits_left + index * 132, 408, 128, 44))
-            for index, label in enumerate(("Previous", "Back", "Next"))
+            (label, pygame.Rect(28, 151 + index * 60, 200, 44))
+            for index, label in enumerate(("Back", "Previous", "Next"))
         )
         settings_rows = tuple(
             pygame.Rect(100, 132 + index * 68, WINDOW_SIZE[0] - 200, 51)
             for index in range(3)
         ) + (pygame.Rect(button_left, 336, 200, 44),)
+        fleet_options_rows = settings_rows[:3] + tuple(
+            pygame.Rect((WINDOW_SIZE[0] - 272) // 2, 344 + index * 55, 272, 44)
+            for index in range(2)
+        )
         settings_selected = 0
+        fleet_options_background = None
 
         def adjust_volume(index, amount):
             name = ("music", "sfx")[index]
@@ -607,10 +623,6 @@ def main(
             make_menu_button(ui_atlas, 99, button_size),  # Idle
             make_menu_button(ui_atlas, 66, button_size),  # Selected
         )
-        credit_images = (
-            make_menu_button(ui_atlas, 99, credit_buttons[0][1].size),
-            make_menu_button(ui_atlas, 66, credit_buttons[0][1].size),
-        )
         opponent_names = ("random", "greedy", "expectimax")
         opponent_buttons = tuple(
             (label, pygame.Rect(28, 151 + index * 60, 200, 44))
@@ -622,13 +634,29 @@ def main(
             ("Clear", pygame.K_c),
             ("Start Battle", pygame.K_RETURN),
         )
+        setup_gap = 8
+        setup_width = WINDOW_SIZE[0] - 2 * MARGIN - setup_gap * (len(setup_actions) - 1)
         setup_buttons = tuple(
-            (label, key, pygame.Rect(MARGIN + index * 161, FLEET_GRID.bottom + 79, 149, 36))
+            (
+                label, key,
+                pygame.Rect(
+                    MARGIN + setup_width * index // len(setup_actions) + setup_gap * index,
+                    FLEET_GRID.bottom + 79,
+                    setup_width * (index + 1) // len(setup_actions)
+                    - setup_width * index // len(setup_actions),
+                    36,
+                ),
+            )
             for index, (label, key) in enumerate(setup_actions)
-        ) + ((
-            "Back", pygame.K_ESCAPE,
-            pygame.Rect(TARGET_GRID.right - 161, TARGET_GRID.bottom - 38, 149, 36),
-        ),)
+        )
+        undo_button = (
+            "Undo", pygame.K_BACKSPACE,
+            pygame.Rect(TARGET_GRID.right - 48, TARGET_GRID.bottom - 39, 32, 32),
+        )
+        menu_control = (
+            "Menu", pygame.K_ESCAPE,
+            pygame.Rect(TARGET_GRID.right - 32, 14, 32, 32),
+        )
         result_button_left = (WINDOW_SIZE[0] - 310) // 2
         result_buttons = tuple(
             (
@@ -642,8 +670,22 @@ def main(
             ))
         )
         control_font = pygame.font.Font(bold_font_path, 16)
-        setup_button = make_menu_button(ui_atlas, 99, (149, 36))
-        setup_hover = make_menu_button(ui_atlas, 66, (149, 36))
+        control_sizes = {rect.size for _, _, rect in (*setup_buttons, undo_button, menu_control)}
+        control_sizes.update(((149, 36), fleet_options_rows[-1].size))
+        control_images = {
+            size: (make_menu_button(ui_atlas, 99, size), make_menu_button(ui_atlas, 66, size))
+            for size in control_sizes
+        }
+
+        def draw_control(label, rect, *, disabled=False):
+            hovered = not disabled and rect.collidepoint(pygame.mouse.get_pos())
+            screen.blit(control_images[rect.size][hovered], rect)
+            color = BACKGROUND_COLOR if hovered or disabled else TEXT_COLOR
+            if label in ("Undo", "Menu"):
+                presentation.draw_control_icon(screen, rect, label, color)
+            else:
+                text = control_font.render(label, False, color)
+                screen.blit(text, text.get_rect(center=rect.center))
 
         resume_rect = pygame.Rect(button_left, 254, 200, 44)
         paused_screen = None
@@ -654,7 +696,7 @@ def main(
 
         def current_controls():
             if match is None:
-                return setup_buttons
+                return (*setup_buttons, undo_button, menu_control)
             if result_announced:
                 return result_buttons
             return (pause_button,) if match.winner is None else ()
@@ -732,17 +774,19 @@ def main(
                         menu_screen = "main"
                     continue
 
-                if menu_screen == "settings":
+                if menu_screen in ("settings", "fleet-options"):
+                    in_fleet = menu_screen == "fleet-options"
+                    rows = fleet_options_rows if in_fleet else settings_rows
+                    action = None
                     if event.type == pygame.KEYDOWN:
-                        if event.key == pygame.K_ESCAPE or (
-                            event.key == pygame.K_RETURN and settings_selected == 3
-                        ):
-                            play_ui_sound("back")
-                            menu_screen = "main"
+                        if event.key == pygame.K_ESCAPE:
+                            action = "close"
                         elif event.key in (pygame.K_UP, pygame.K_DOWN):
                             offset = 1 if event.key == pygame.K_DOWN else -1
-                            settings_selected = (settings_selected + offset) % len(settings_rows)
+                            settings_selected = (settings_selected + offset) % len(rows)
                             play_ui_sound("select")
+                        elif event.key == pygame.K_RETURN and settings_selected >= 3:
+                            action = settings_selected
                         elif settings_selected == 2 and event.key in (
                             pygame.K_RETURN, pygame.K_LEFT, pygame.K_RIGHT
                         ):
@@ -750,19 +794,22 @@ def main(
                         elif settings_selected < 2 and event.key in (pygame.K_LEFT, pygame.K_RIGHT):
                             adjust_volume(settings_selected, 5 if event.key == pygame.K_RIGHT else -5)
                     elif event.type == pygame.MOUSEMOTION:
-                        for index, rect in enumerate(settings_rows):
+                        for index, rect in enumerate(rows):
                             if rect.collidepoint(event.pos):
                                 if settings_selected != index:
                                     play_ui_sound("select")
                                 settings_selected = index
                                 break
                     elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                        for index, rect in enumerate(settings_rows):
-                            if rect.collidepoint(event.pos):
+                        if in_fleet and menu_control[2].collidepoint(event.pos):
+                            action = "close"
+                        else:
+                            for index, rect in enumerate(rows):
+                                if not rect.collidepoint(event.pos):
+                                    continue
                                 settings_selected = index
-                                if index == 3:
-                                    play_ui_sound("back")
-                                    menu_screen = "main"
+                                if index >= 3:
+                                    action = index
                                 elif index == 2:
                                     toggle_motion()
                                 else:
@@ -775,6 +822,17 @@ def main(
                                     else:
                                         adjust_volume(index, -5 if x < track.left else 5)
                                 break
+                    if action == 4:
+                        return
+                    if action == "close" or action == 3:
+                        play_ui_sound("back")
+                        if in_fleet and action == "close":
+                            menu_screen = None
+                        else:
+                            menu_screen = "main"
+                            if in_fleet:
+                                selected_button = 0
+                        fleet_options_background = None
                     continue
 
                 if menu_screen is not None:
@@ -870,10 +928,17 @@ def main(
                             player_board = Board()
                             direction = "H"
                             placement_error = ""
+                        elif action_key == pygame.K_BACKSPACE:
+                            removed = player_board.undo_placement()
+                            if removed is not None:
+                                direction = "H" if removed[0][0] == removed[-1][0] else "V"
+                                placement_error = ""
+                                play_ui_sound("back")
                         elif action_key == pygame.K_ESCAPE:
-                            play_ui_sound("back")
-                            menu_screen = "opponent"
-                            selected_button = opponent_names.index(opponent)
+                            play_ui_sound("select")
+                            menu_screen = "fleet-options"
+                            settings_selected = 0
+                            fleet_options_background = screen.copy()
                             continue
                     elif result_announced and action_key in (pygame.K_RETURN, pygame.K_ESCAPE):
                         return_to_menu = action_key == pygame.K_ESCAPE
@@ -941,18 +1006,24 @@ def main(
                 if menu_screen == "credits":
                     draw_credits(
                         screen, title_font, button_font, hud_font,
-                        credit_entries, credit_page, credit_buttons, credit_images,
+                        credit_entries, credit_page, credit_buttons, button_images, opponent_backdrop,
                     )
                 elif menu_screen == "help":
                     draw_how_to_play(
                         screen, title_font, button_font, hud_font,
                         help_back_button, button_images[1],
                     )
-                elif menu_screen == "settings":
+                elif menu_screen in ("settings", "fleet-options"):
+                    in_fleet = menu_screen == "fleet-options"
+                    rows = fleet_options_rows if in_fleet else settings_rows
+                    images = control_images[rows[-1].size] if in_fleet else button_images
                     presentation.draw_settings(
-                        screen, title_font, hud_font, button_font, settings_rows,
-                        settings_selected, volumes, fleet_visuals.reduced_motion, button_images,
+                        screen, title_font, hud_font, button_font, rows,
+                        settings_selected, volumes, fleet_visuals.reduced_motion, images,
+                        backdrop=fleet_options_background,
                     )
+                    if in_fleet:
+                        draw_control("Menu", menu_control[2])
                 else:
                     draw_menu(
                         screen, title_font, button_font, hud_font,
@@ -1040,7 +1111,7 @@ def main(
 
             accent = presentation.TEAL
             if match is None:
-                detail = "Space: Rotate   R: Randomize   C: Clear   Esc: Back"
+                detail = "Space: Rotate   R: Randomize   Backspace: Undo   Esc: Options"
                 if player_board.fleet_ready:
                     status = "Fleet ready. Press Enter to start."
                 elif placement_error:
@@ -1051,7 +1122,7 @@ def main(
                     ship_name = presentation.SHIP_LABELS[len(player_board.ships)]
                     orientation = "horizontal" if direction == "H" else "vertical"
                     status = f"Place {ship_name.lower()}"
-                    detail = f"Orientation: {orientation}  |  Space: Rotate  R: Randomize  Esc: Back"
+                    detail = f"Orientation: {orientation}  |  Space: Rotate  Backspace: Undo  Esc: Options"
             else:
                 draw_shots(screen, FLEET_GRID, computer_shots)
                 draw_shots(screen, TARGET_GRID, player_shots)
@@ -1093,18 +1164,13 @@ def main(
             )
             controls = current_controls()
             if controls:
-                mouse_position = pygame.mouse.get_pos()
                 for label, key, rect in controls:
                     disabled = match is None and (
                         (key == pygame.K_RETURN and not player_board.fleet_ready)
                         or (key == pygame.K_SPACE and player_board.fleet_ready)
+                        or (key == pygame.K_BACKSPACE and not player_board.ships)
                     )
-                    hovered = not disabled and rect.collidepoint(mouse_position)
-                    screen.blit(setup_hover if hovered else setup_button, rect)
-
-                    color = BACKGROUND_COLOR if (hovered or disabled) else TEXT_COLOR
-                    text = control_font.render(label, False, color)
-                    screen.blit(text, text.get_rect(center=rect.center))
+                    draw_control(label, rect, disabled=disabled)
 
             pygame.display.flip()
             clock.tick(60)

@@ -66,9 +66,26 @@ def volume_track(row):
     return pygame.Rect(row.centerx - 22, row.centery - 4, 150, 8)
 
 
-def draw_settings(screen, title_font, hud_font, heading_font, rows, selected, volumes, reduced, images):
-    screen.fill(NAVY)
-    title = title_font.render("Settings", False, TEXT)
+def draw_settings(
+    screen, title_font, hud_font, heading_font, rows, selected, volumes, reduced, images,
+    *, backdrop=None,
+):
+    if backdrop is None:
+        screen.fill(NAVY)
+        heading = "Settings"
+        actions = ("Back",)
+    else:
+        screen.blit(backdrop, (0, 0))
+        shade = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
+        shade.fill((8, 17, 28, 180))
+        screen.blit(shade, (0, 0))
+        panel = pygame.Rect(80, 33, screen.get_width() - 160, 442)
+        pygame.draw.rect(screen, PANEL, panel)
+        pygame.draw.rect(screen, EDGE, panel, width=1)
+        pygame.draw.rect(screen, TEAL, (panel.x, panel.y, panel.width, 2))
+        heading = "Game Options"
+        actions = ("Return to Main Menu", "Exit Game")
+    title = title_font.render(heading, False, TEXT)
     screen.blit(title, title.get_rect(center=(screen.get_width() // 2, 75)))
     for index, row in enumerate(rows[:3]):
         pygame.draw.rect(screen, PANEL, row)
@@ -91,13 +108,28 @@ def draw_settings(screen, title_font, hud_font, heading_font, rows, selected, vo
         else:
             text = hud_font.render("Reduced" if reduced else "Full", False, TEAL)
             screen.blit(text, text.get_rect(midright=(row.right - 17, row.centery)))
-    back = rows[-1]
-    button = images[1 if selected == 3 else 0]
-    screen.blit(button, back)
-    if selected == 3:
-        pygame.draw.rect(screen, AMBER, back.inflate(6, 6), width=2)
-    text = heading_font.render("Back", False, NAVY if selected == 3 else TEXT)
-    screen.blit(text, text.get_rect(center=back.center))
+    for index, (label, rect) in enumerate(zip(actions, rows[3:], strict=True), start=3):
+        focused = selected == index
+        screen.blit(images[focused], rect)
+        if focused:
+            pygame.draw.rect(screen, AMBER, rect.inflate(6, 6), width=2)
+        text = heading_font.render(label, False, NAVY if focused else TEXT)
+        screen.blit(text, text.get_rect(center=rect.center))
+
+
+def draw_control_icon(screen, rect, icon, color):
+    x, y = rect.center
+    if icon == "Menu":
+        for dy in (-6, 0, 6):
+            pygame.draw.line(screen, color, (x - 8, y + dy), (x + 8, y + dy), 2)
+    else:
+        pygame.draw.lines(screen, color, False, (
+            (x - 8, y - 3), (x + 2, y - 3), (x + 6, y),
+            (x + 6, y + 4), (x + 2, y + 7), (x - 3, y + 7),
+        ), 2)
+        pygame.draw.lines(screen, color, False, (
+            (x - 3, y - 8), (x - 8, y - 3), (x - 3, y + 2),
+        ), 2)
 
 
 def draw_manifest(screen, panel, heading_font, hud_font, thumbnails, placed, opponent):
