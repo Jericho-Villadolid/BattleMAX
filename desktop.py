@@ -17,6 +17,7 @@ from game.placement import build_random_board
 from ai.random_policy import choose_random_shot
 from game.engine import Match
 from fleet_visuals import FleetVisuals
+from game_display import DISPLAY_MODES, GameDisplay
 import presentation
 from argparse import ArgumentParser
 from ai.greedy_policy import GreedyPolicy
@@ -125,7 +126,7 @@ def cell_at(grid, position):
     return (y - grid.top) // CELL_SIZE, (x - grid.left) // CELL_SIZE
 
 
-def draw_turn_focus(screen, match, player_shots):
+def draw_turn_focus(screen, match, player_shots, mouse_position):
     if match.winner is not None:
         return
 
@@ -136,7 +137,7 @@ def draw_turn_focus(screen, match, player_shots):
     if match.turn != 0:
         return
 
-    cell = cell_at(TARGET_GRID, pygame.mouse.get_pos())
+    cell = cell_at(TARGET_GRID, mouse_position)
     if cell is None or any(shot_cell == cell for shot_cell, _, _ in player_shots):
         return
 
@@ -362,10 +363,12 @@ def fit_credit_text(font, text, width):
     return text.rstrip() + "..."
 
 
-def draw_credits(screen, title_font, heading_font, hud_font, entries, page, buttons, images, backdrop):
+def draw_credits(
+    screen, title_font, heading_font, hud_font, entries, page, buttons, images,
+    backdrop, mouse_position,
+):
     page_count = max(1, (len(entries) + CREDITS_PER_PAGE - 1) // CREDITS_PER_PAGE)
     enabled = (True, page > 0, page + 1 < page_count)
-    mouse_position = pygame.mouse.get_pos()
     selected = next(
         (index for index, (_, rect) in enumerate(buttons)
          if enabled[index] and rect.collidepoint(mouse_position)),
@@ -426,21 +429,24 @@ def load_settings(path):
     try:
         saved = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return volumes, False
+        return volumes, False, "Windowed"
     except (OSError, ValueError) as error:
         print(f"Could not read settings: {error}", flush=True)
-        return volumes, False
+        return volumes, False, "Windowed"
 
     if isinstance(saved, dict):
         for name in volumes:
             value = saved.get(name)
             if type(value) is int:
                 volumes[name] = max(0, min(100, value))
-        return volumes, saved.get("reduced_motion") is True
-    return volumes, False
+        mode = saved.get("display_mode")
+        if mode not in DISPLAY_MODES:
+            mode = "Windowed"
+        return volumes, saved.get("reduced_motion") is True, mode
+    return volumes, False, "Windowed"
 
 
-def save_settings(path, volumes, reduced_motion):
+def save_settings(path, volumes, reduced_motion, display_mode):
     temporary_path = None
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -448,7 +454,10 @@ def save_settings(path, volumes, reduced_motion):
             mode="w", encoding="utf-8", dir=path.parent, delete=False
         ) as output:
             temporary_path = Path(output.name)
-            json.dump({**volumes, "reduced_motion": reduced_motion}, output)
+            json.dump(
+                {**volumes, "reduced_motion": reduced_motion, "display_mode": display_mode},
+                output,
+            )
             output.write("\n")
         temporary_path.replace(path)
     except OSError as error:
@@ -471,18 +480,19 @@ def main(
     pygame.init()
     executor = ThreadPoolExecutor(max_workers=1)
     try:
-        screen = pygame.display.set_mode(WINDOW_SIZE)
+        settings_path = settings_file_path()
+        volumes, reduced_motion, display_mode = load_settings(settings_path)
+        display = GameDisplay(WINDOW_SIZE, display_mode)
+        screen = display.canvas
         board_surface = build_board_surface()
         hud_font = pygame.font.Font(
             str(ASSET_DIR / "fonts" / "PixelOperatorMono.ttf"), 16
         )
-        pygame.display.set_caption("BattleMAX")
         fleet_visuals = FleetVisuals(ASSET_DIR / "graphics" / "ships", CELL_SIZE, FLEET)
         clock = pygame.time.Clock()
         shot_frames = {}
         shot_sounds = {}
-        settings_path = settings_file_path()
-        volumes, fleet_visuals.reduced_motion = load_settings(settings_path)
+        fleet_visuals.reduced_motion = reduced_motion
         mixer_format = pygame.mixer.get_init()
         audio_available = mixer_format is not None
         if audio_available:
@@ -563,6 +573,7 @@ def main(
         ocean_tile = pygame.image.load(
             str(ASSET_DIR / "graphics" / "boards" / "ocean" / "water_tile.png")
         ).convert()
+        display.set_backdrop_tile(ocean_tile)
         menu_backdrop = presentation.make_backdrop(
             WINDOW_SIZE, ocean_tile, fleet_visuals.frames[0][0].idle[0],
         )
@@ -584,11 +595,11 @@ def main(
             for index, label in enumerate(("Back", "Previous", "Next"))
         )
         settings_rows = tuple(
-            pygame.Rect(100, 132 + index * 68, WINDOW_SIZE[0] - 200, 51)
-            for index in range(3)
-        ) + (pygame.Rect(button_left, 336, 200, 44),)
-        fleet_options_rows = settings_rows[:3] + tuple(
-            pygame.Rect((WINDOW_SIZE[0] - 272) // 2, 344 + index * 55, 272, 44)
+            pygame.Rect(100, 115 + index * 57, WINDOW_SIZE[0] - 200, 47)
+            for index in range(4)
+        ) + (pygame.Rect(button_left, 355, 200, 44),)
+        fleet_options_rows = settings_rows[:4] + tuple(
+            pygame.Rect((WINDOW_SIZE[0] - 272) // 2, 355 + index * 55, 272, 44)
             for index in range(2)
         )
         settings_selected = 0
@@ -609,11 +620,17 @@ def main(
                     for sound in ui_sounds.values():
                         sound.set_volume(0.55 * value / 100)
             play_ui_sound("select")
-            save_settings(settings_path, volumes, fleet_visuals.reduced_motion)
+            save_settings(settings_path, volumes, fleet_visuals.reduced_motion, display.mode)
 
         def toggle_motion():
             fleet_visuals.reduced_motion = not fleet_visuals.reduced_motion
-            save_settings(settings_path, volumes, fleet_visuals.reduced_motion)
+            save_settings(settings_path, volumes, fleet_visuals.reduced_motion, display.mode)
+            play_ui_sound("confirm")
+
+        def cycle_display_mode(step):
+            index = DISPLAY_MODES.index(display.mode)
+            display.set_mode(DISPLAY_MODES[(index + step) % len(DISPLAY_MODES)])
+            save_settings(settings_path, volumes, fleet_visuals.reduced_motion, display.mode)
             play_ui_sound("confirm")
 
         ui_atlas_path = ASSET_DIR / "graphics" / "ui" / "large-tilemap.png"
@@ -678,7 +695,7 @@ def main(
         }
 
         def draw_control(label, rect, *, disabled=False):
-            hovered = not disabled and rect.collidepoint(pygame.mouse.get_pos())
+            hovered = not disabled and rect.collidepoint(display.pointer())
             screen.blit(control_images[rect.size][hovered], rect)
             color = BACKGROUND_COLOR if hovered or disabled else TEXT_COLOR
             if label in ("Undo", "Menu"):
@@ -716,8 +733,10 @@ def main(
 
         while True:
             for event in pygame.event.get():
-                if event.type == pygame.QUIT:
+                if event.type in (pygame.QUIT, pygame.WINDOWCLOSE):
                     return
+                if event.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN):
+                    event.pos = display.to_canvas(event.pos)
 
                 if paused_at is not None:
                     resume_key = event.type == pygame.KEYDOWN and event.key in (
@@ -785,12 +804,16 @@ def main(
                             offset = 1 if event.key == pygame.K_DOWN else -1
                             settings_selected = (settings_selected + offset) % len(rows)
                             play_ui_sound("select")
-                        elif event.key == pygame.K_RETURN and settings_selected >= 3:
+                        elif event.key == pygame.K_RETURN and settings_selected >= 4:
                             action = settings_selected
                         elif settings_selected == 2 and event.key in (
                             pygame.K_RETURN, pygame.K_LEFT, pygame.K_RIGHT
                         ):
                             toggle_motion()
+                        elif settings_selected == 3 and event.key in (
+                            pygame.K_RETURN, pygame.K_LEFT, pygame.K_RIGHT
+                        ):
+                            cycle_display_mode(-1 if event.key == pygame.K_LEFT else 1)
                         elif settings_selected < 2 and event.key in (pygame.K_LEFT, pygame.K_RIGHT):
                             adjust_volume(settings_selected, 5 if event.key == pygame.K_RIGHT else -5)
                     elif event.type == pygame.MOUSEMOTION:
@@ -808,8 +831,10 @@ def main(
                                 if not rect.collidepoint(event.pos):
                                     continue
                                 settings_selected = index
-                                if index >= 3:
+                                if index >= 4:
                                     action = index
+                                elif index == 3:
+                                    cycle_display_mode(-1 if event.pos[0] < rect.right - 88 else 1)
                                 elif index == 2:
                                     toggle_motion()
                                 else:
@@ -822,9 +847,9 @@ def main(
                                     else:
                                         adjust_volume(index, -5 if x < track.left else 5)
                                 break
-                    if action == 4:
+                    if action == 5:
                         return
-                    if action == "close" or action == 3:
+                    if action == "close" or action == 4:
                         play_ui_sound("back")
                         if in_fleet and action == "close":
                             menu_screen = None
@@ -997,7 +1022,7 @@ def main(
                 presentation.draw_pause(
                     screen, paused_screen, button_font, hud_font, resume_rect, button_images[1]
                 )
-                pygame.display.flip()
+                display.present()
                 clock.tick(60)
                 continue
 
@@ -1006,7 +1031,8 @@ def main(
                 if menu_screen == "credits":
                     draw_credits(
                         screen, title_font, button_font, hud_font,
-                        credit_entries, credit_page, credit_buttons, button_images, opponent_backdrop,
+                        credit_entries, credit_page, credit_buttons, button_images,
+                        opponent_backdrop, display.pointer(),
                     )
                 elif menu_screen == "help":
                     draw_how_to_play(
@@ -1020,7 +1046,7 @@ def main(
                     presentation.draw_settings(
                         screen, title_font, hud_font, button_font, rows,
                         settings_selected, volumes, fleet_visuals.reduced_motion, images,
-                        backdrop=fleet_options_background,
+                        display.mode, backdrop=fleet_options_background,
                     )
                     if in_fleet:
                         draw_control("Menu", menu_control[2])
@@ -1032,7 +1058,7 @@ def main(
                         "BattleMAX" if is_main_menu else "Opponent",
                         menu_backdrop if is_main_menu else opponent_backdrop,
                     )
-                pygame.display.flip()
+                display.present()
                 clock.tick(60)
                 continue
 
@@ -1091,7 +1117,7 @@ def main(
             fleet_visuals.draw_player(screen, FLEET_GRID, player_board.ships, now)
             fleet_visuals.draw_enemy(screen, TARGET_GRID, now)
             if match is None and not player_board.fleet_ready:
-                start = cell_at(FLEET_GRID, pygame.mouse.get_pos())
+                start = cell_at(FLEET_GRID, display.pointer())
                 if start is not None:
                     ship_index = len(player_board.ships)
                     length = FLEET[ship_index]
@@ -1126,7 +1152,7 @@ def main(
             else:
                 draw_shots(screen, FLEET_GRID, computer_shots)
                 draw_shots(screen, TARGET_GRID, player_shots)
-                draw_turn_focus(screen, match, player_shots)
+                draw_turn_focus(screen, match, player_shots, display.pointer())
                 visible_effects = []
                 for effect in active_effects:
                     grid, cell, outcome, started_at = effect
@@ -1172,7 +1198,7 @@ def main(
                     )
                     draw_control(label, rect, disabled=disabled)
 
-            pygame.display.flip()
+            display.present()
             clock.tick(60)
     finally:
         executor.shutdown(wait=False, cancel_futures=True)

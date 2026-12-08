@@ -68,7 +68,7 @@ def volume_track(row):
 
 def draw_settings(
     screen, title_font, hud_font, heading_font, rows, selected, volumes, reduced, images,
-    *, backdrop=None,
+    display_mode, *, backdrop=None,
 ):
     if backdrop is None:
         screen.fill(NAVY)
@@ -87,10 +87,10 @@ def draw_settings(
         actions = ("Return to Main Menu", "Exit Game")
     title = title_font.render(heading, False, TEXT)
     screen.blit(title, title.get_rect(center=(screen.get_width() // 2, 75)))
-    for index, row in enumerate(rows[:3]):
+    for index, row in enumerate(rows[:4]):
         pygame.draw.rect(screen, PANEL, row)
         pygame.draw.rect(screen, AMBER if selected == index else EDGE, row, width=2 if selected == index else 1)
-        label = ("Music", "Sound effects", "Motion")[index]
+        label = ("Music", "Sound effects", "Motion", "Display mode")[index]
         screen.blit(heading_font.render(label, False, TEXT), (row.x + 16, row.y + 11))
         if index < 2:
             value = volumes[("music", "sfx")[index]]
@@ -105,10 +105,16 @@ def draw_settings(
             for sign, x in (("-", row.centerx - 49), ("+", row.right - 17)):
                 mark = heading_font.render(sign, False, AMBER)
                 screen.blit(mark, mark.get_rect(center=(x, row.centery)))
-        else:
+        elif index == 2:
             text = hud_font.render("Reduced" if reduced else "Full", False, TEAL)
             screen.blit(text, text.get_rect(midright=(row.right - 17, row.centery)))
-    for index, (label, rect) in enumerate(zip(actions, rows[3:], strict=True), start=3):
+        else:
+            text = hud_font.render(display_mode, False, TEAL)
+            screen.blit(text, text.get_rect(center=(row.right - 88, row.centery)))
+            for arrow, x in (("<", row.right - 159), (">", row.right - 17)):
+                text = heading_font.render(arrow, False, AMBER)
+                screen.blit(text, text.get_rect(center=(x, row.centery)))
+    for index, (label, rect) in enumerate(zip(actions, rows[4:], strict=True), start=4):
         focused = selected == index
         screen.blit(images[focused], rect)
         if focused:
