@@ -17,6 +17,7 @@ from game.placement import build_random_board
 from ai.random_policy import choose_random_shot
 from game.engine import Match
 from fleet_visuals import FleetVisuals
+import presentation
 from argparse import ArgumentParser
 from ai.greedy_policy import GreedyPolicy
 from ai.expectimax_policy import ExpectimaxPolicy
@@ -45,7 +46,7 @@ TARGET_GRID = FLEET_GRID.move(GRID_SIZE + MARGIN, 0)
 WINDOW_SIZE = (TARGET_GRID.right + MARGIN, FLEET_GRID.bottom + 133)
 BACKGROUND_COLOR = (17, 27, 43)
 WATER_COLOR = (28, 57, 79)
-GRID_COLOR = (79, 112, 135)
+GRID_COLOR = (57, 89, 113)
 TEXT_COLOR = (239, 246, 252)
 MISS_COLOR = (201, 218, 230)
 HIT_COLOR = (255, 113, 104)
@@ -129,7 +130,8 @@ def draw_turn_focus(screen, match, player_shots):
         return
 
     active_grid = TARGET_GRID if match.turn == 0 else FLEET_GRID
-    pygame.draw.rect(screen, SUNK_COLOR, active_grid.inflate(4, 4), width=2)
+    accent = presentation.TEAL if match.turn == 0 else SUNK_COLOR
+    pygame.draw.rect(screen, accent, active_grid.inflate(4, 4), width=2)
 
     if match.turn != 0:
         return
@@ -139,18 +141,28 @@ def draw_turn_focus(screen, match, player_shots):
         return
 
     rect = cell_rect(TARGET_GRID, *cell).inflate(-4, -4)
-    pygame.draw.rect(screen, SUNK_COLOR, rect, width=2)
+    pygame.draw.rect(screen, accent, rect, width=2)
+
+
+def draw_shot_marker(screen, center, outcome):
+    x, y = center
+    if outcome == "miss":
+        pygame.draw.circle(screen, BACKGROUND_COLOR, center, 5)
+        pygame.draw.circle(screen, MISS_COLOR, center, 4, width=1)
+    elif outcome == "hit":
+        pygame.draw.line(screen, BACKGROUND_COLOR, (x - 6, y - 6), (x + 6, y + 6), 5)
+        pygame.draw.line(screen, BACKGROUND_COLOR, (x + 6, y - 6), (x - 6, y + 6), 5)
+        pygame.draw.line(screen, HIT_COLOR, (x - 5, y - 5), (x + 5, y + 5), 2)
+        pygame.draw.line(screen, HIT_COLOR, (x + 5, y - 5), (x - 5, y + 5), 2)
+    else:
+        diamond = ((x, y - 8), (x + 8, y), (x, y + 8), (x - 8, y))
+        pygame.draw.polygon(screen, BACKGROUND_COLOR, diamond)
+        pygame.draw.polygon(screen, SUNK_COLOR, diamond, width=2)
 
 
 def draw_shots(screen, grid, history):
     for (row, col), outcome, _ in history:
-        center = cell_rect(grid, row, col).center
-        if outcome == "miss":
-            pygame.draw.circle(screen, MISS_COLOR, center, 4)
-        elif outcome == "hit":
-            pygame.draw.circle(screen, HIT_COLOR, center, 8)
-        else:
-            pygame.draw.circle(screen, SUNK_COLOR, center, 9, width=3)
+        draw_shot_marker(screen, cell_rect(grid, row, col).center, outcome)
 
 
 def describe_shot(player, cell, outcome, sunk_length):
@@ -232,10 +244,13 @@ def make_menu_button(atlas, tile_x, size):
     return button
 
 
-def draw_menu(screen, title_font, button_font, buttons, button_images, selected, heading):
-    screen.fill(BACKGROUND_COLOR)
+def draw_menu(screen, title_font, button_font, hud_font, buttons, button_images, selected, heading, backdrop):
+    screen.blit(backdrop, (0, 0))
     title = title_font.render(heading, False, TEXT_COLOR)
-    screen.blit(title, title.get_rect(center=(screen.get_width() // 2, 128)))
+    screen.blit(title, (28, 65))
+    pygame.draw.line(screen, presentation.TEAL, (29, 123), (232, 123), width=2)
+    if heading == "Opponent":
+        presentation.draw_opponent_details(screen, button_font, hud_font, buttons[selected][0])
 
     for index, (label, rect) in enumerate(buttons):
         focused = index == selected
@@ -274,10 +289,27 @@ def draw_how_to_play(screen, title_font, heading_font, hud_font, back_button, ba
         pygame.draw.rect(screen, WATER_COLOR, panel)
         pygame.draw.rect(screen, GRID_COLOR, panel, width=1)
         title = heading_font.render(heading, False, SUNK_COLOR)
-        screen.blit(title, (panel.left + 16, panel.top + 9))
+        screen.blit(title, (panel.left + 54, panel.top + 9))
+        icon = pygame.Rect(panel.left + 12, panel.centery - 15, 30, 30)
+        pygame.draw.rect(screen, presentation.INSET, icon)
+        pygame.draw.rect(screen, presentation.EDGE, icon, width=1)
+        if index == 0:
+            pygame.draw.polygon(screen, presentation.TEAL, (
+                (icon.x + 6, icon.y + 11), (icon.x + 18, icon.y + 11),
+                (icon.x + 24, icon.y + 15), (icon.x + 18, icon.y + 19),
+                (icon.x + 6, icon.y + 19),
+            ))
+        else:
+            draw_shot_marker(screen, icon.center, ("hit", "sunk")[index - 1])
         for line_index, line in enumerate(lines):
             text = hud_font.render(line, False, TEXT_COLOR)
-            screen.blit(text, (panel.left + 16, panel.top + 36 + line_index * 19))
+            screen.blit(text, (panel.left + 54, panel.top + 36 + line_index * 19))
+
+    for index, (outcome, name) in enumerate((("miss", "Miss"), ("hit", "Hit"), ("sunk", "Sunk"))):
+        x = center_x - 118 + 86 * index
+        draw_shot_marker(screen, (x, 398), outcome)
+        text = hud_font.render(name, False, TEXT_COLOR)
+        screen.blit(text, text.get_rect(midleft=(x + 12, 398)))
 
     screen.blit(back_image, back_button)
     pygame.draw.rect(screen, SUNK_COLOR, back_button.inflate(6, 6), width=2)
@@ -357,7 +389,7 @@ def draw_credits(screen, title_font, heading_font, hud_font, entries, page, butt
     for (label, rect), enabled in zip(buttons, (page > 0, True, page + 1 < page_count)):
         hovered = enabled and rect.collidepoint(mouse_position)
         screen.blit(images[1 if hovered else 0], rect)
-        color = (BACKGROUND_COLOR if hovered else TEXT_COLOR) if enabled else GRID_COLOR
+        color = BACKGROUND_COLOR if hovered or not enabled else TEXT_COLOR
         text = hud_font.render(label, False, color)
         screen.blit(text, text.get_rect(center=rect.center))
 
@@ -516,11 +548,22 @@ def main(
         button_font = pygame.font.Font(bold_font_path, 24)
 
         button_left = (WINDOW_SIZE[0] - 200) // 2
+        ocean_tile = pygame.image.load(
+            str(ASSET_DIR / "graphics" / "boards" / "ocean" / "water_tile.png")
+        ).convert()
+        menu_backdrop = presentation.make_backdrop(
+            WINDOW_SIZE, ocean_tile, fleet_visuals.frames[0][0].idle[0],
+        )
+        opponent_backdrop = presentation.make_backdrop(WINDOW_SIZE, ocean_tile)
+        fleet_thumbnails = tuple(
+            pygame.transform.scale_by(frames[0].idle[0], 0.5)
+            for frames in fleet_visuals.frames
+        )
         menu_buttons = tuple(
-            (label, pygame.Rect(button_left, 200 + index * 56, 200, 44))
+            (label, pygame.Rect(28, 151 + index * 60, 200, 44))
             for index, label in enumerate(("Play", "How to Play", "Settings", "Credits", "Quit"))
         )
-        help_back_button = pygame.Rect(button_left, 408, 200, 44)
+        help_back_button = pygame.Rect(button_left, 426, 200, 44)
         credit_entries = load_credits(ASSET_DIR / "CREDITS.md")
         credit_page = 0
         credit_last_page = max(0, (len(credit_entries) - 1) // CREDITS_PER_PAGE)
@@ -530,9 +573,9 @@ def main(
             for index, label in enumerate(("Previous", "Back", "Next"))
         )
         settings_rows = tuple(
-            pygame.Rect(button_left, 200 + index * 56, 200, 44)
-            for index in range(4)
-        )
+            pygame.Rect(100, 132 + index * 68, WINDOW_SIZE[0] - 200, 51)
+            for index in range(3)
+        ) + (pygame.Rect(button_left, 336, 200, 44),)
         settings_selected = 0
 
         def adjust_volume(index, amount):
@@ -570,7 +613,7 @@ def main(
         )
         opponent_names = ("random", "greedy", "expectimax")
         opponent_buttons = tuple(
-            (label, pygame.Rect(button_left, 180 + index * 54, 200, 44))
+            (label, pygame.Rect(28, 151 + index * 60, 200, 44))
             for index, label in enumerate(("Random", "Greedy", "Expectimax", "Back"))
         )
         setup_actions = (
@@ -582,7 +625,10 @@ def main(
         setup_buttons = tuple(
             (label, key, pygame.Rect(MARGIN + index * 161, FLEET_GRID.bottom + 79, 149, 36))
             for index, (label, key) in enumerate(setup_actions)
-        )
+        ) + ((
+            "Back", pygame.K_ESCAPE,
+            pygame.Rect(TARGET_GRID.right - 161, TARGET_GRID.bottom - 38, 149, 36),
+        ),)
         result_button_left = (WINDOW_SIZE[0] - 310) // 2
         result_buttons = tuple(
             (
@@ -599,7 +645,8 @@ def main(
         setup_button = make_menu_button(ui_atlas, 99, (149, 36))
         setup_hover = make_menu_button(ui_atlas, 66, (149, 36))
 
-        resume_buttons = (("Resume", pygame.Rect(button_left, 208, 200, 44)),)
+        resume_rect = pygame.Rect(button_left, 254, 200, 44)
+        paused_screen = None
         pause_button = (
             "Pause", pygame.K_ESCAPE,
             pygame.Rect(TARGET_GRID.right - 149, FLEET_GRID.bottom + 79, 149, 36),
@@ -636,11 +683,12 @@ def main(
                     )
                     resume_click = (
                         event.type == pygame.MOUSEBUTTONDOWN and event.button == 1
-                        and resume_buttons[0][1].collidepoint(event.pos)
+                        and resume_rect.collidepoint(event.pos)
                     )
                     if resume_key or resume_click:
                         paused_total += pygame.time.get_ticks() - paused_at
                         paused_at = None
+                        paused_screen = None
                         play_ui_sound("confirm")
                     continue
 
@@ -718,7 +766,14 @@ def main(
                                 elif index == 2:
                                     toggle_motion()
                                 else:
-                                    adjust_volume(index, -5 if event.pos[0] < rect.centerx else 5)
+                                    track = presentation.volume_track(rect)
+                                    x = event.pos[0]
+                                    name = ("music", "sfx")[index]
+                                    if track.left <= x <= track.right:
+                                        value = round((x - track.left) / track.width * 20) * 5
+                                        adjust_volume(index, value - volumes[name])
+                                    else:
+                                        adjust_volume(index, -5 if x < track.left else 5)
                                 break
                     continue
 
@@ -815,6 +870,11 @@ def main(
                             player_board = Board()
                             direction = "H"
                             placement_error = ""
+                        elif action_key == pygame.K_ESCAPE:
+                            play_ui_sound("back")
+                            menu_screen = "opponent"
+                            selected_button = opponent_names.index(opponent)
+                            continue
                     elif result_announced and action_key in (pygame.K_RETURN, pygame.K_ESCAPE):
                         return_to_menu = action_key == pygame.K_ESCAPE
                         play_ui_sound("back" if return_to_menu else "confirm")
@@ -834,6 +894,7 @@ def main(
                         play_music(MENU_MUSIC, volumes["music"] / 100)
                     elif match.winner is None and action_key == pygame.K_ESCAPE:
                         paused_at = pygame.time.get_ticks()
+                        paused_screen = screen.copy()
                         play_ui_sound("back")
                         continue
 
@@ -868,9 +929,8 @@ def main(
                         start_shot_effect(TARGET_GRID, cell, outcome)
 
             if paused_at is not None:
-                draw_menu(
-                    screen, title_font, button_font, resume_buttons,
-                    button_images, 0, "Paused",
+                presentation.draw_pause(
+                    screen, paused_screen, button_font, hud_font, resume_rect, button_images[1]
                 )
                 pygame.display.flip()
                 clock.tick(60)
@@ -889,30 +949,17 @@ def main(
                         help_back_button, button_images[1],
                     )
                 elif menu_screen == "settings":
-                    settings_labels = (
-                        f"-   Music {volumes['music']:3}%   +",
-                        f"-     SFX {volumes['sfx']:3}%   +",
-                        "Motion: Reduced" if fleet_visuals.reduced_motion else "Motion: Full",
-                        "Back",
-                    )
-                    draw_menu(
-                        screen,
-                        title_font,
-                        hud_font,
-                        tuple(zip(settings_labels, settings_rows)),
-                        button_images,
-                        settings_selected,
-                        "Settings",
+                    presentation.draw_settings(
+                        screen, title_font, hud_font, button_font, settings_rows,
+                        settings_selected, volumes, fleet_visuals.reduced_motion, button_images,
                     )
                 else:
                     draw_menu(
-                        screen,
-                        title_font,
-                        button_font,
+                        screen, title_font, button_font, hud_font,
                         menu_buttons if is_main_menu else opponent_buttons,
-                        button_images,
-                        selected_button,
-                        "BattleMAX" if is_main_menu else "Select Opponent",
+                        button_images, selected_button,
+                        "BattleMAX" if is_main_menu else "Opponent",
+                        menu_backdrop if is_main_menu else opponent_backdrop,
                     )
                 pygame.display.flip()
                 clock.tick(60)
@@ -948,7 +995,6 @@ def main(
             computer_shots = ()
             if match is None:
                 fleet_status = f"{len(player_board.ships)}/{len(FLEET)} placed"
-                target_status = ""
             else:
                 player_shots = match.shot_history(0)
                 computer_shots = match.shot_history(1)
@@ -960,10 +1006,16 @@ def main(
                 screen, button_font, hud_font, board_surface, FLEET_GRID,
                 "Your fleet", fleet_status,
             )
-            draw_grid(
-                screen, button_font, hud_font, board_surface, TARGET_GRID,
-                "Targeting grid", target_status,
-            )
+            if match is None:
+                presentation.draw_manifest(
+                    screen, TARGET_GRID, button_font, hud_font,
+                    fleet_thumbnails, len(player_board.ships), opponent,
+                )
+            else:
+                draw_grid(
+                    screen, button_font, hud_font, board_surface, TARGET_GRID,
+                    "Targeting grid", target_status,
+                )
             now = battle_ticks()
             fleet_visuals.draw_player(screen, FLEET_GRID, player_board.ships, now)
             fleet_visuals.draw_enemy(screen, TARGET_GRID, now)
@@ -986,16 +1038,20 @@ def main(
                             rect = cell_rect(FLEET_GRID, row, col)
                             pygame.draw.rect(screen, outline, rect, width=2)
 
+            accent = presentation.TEAL
             if match is None:
-                detail = "Space: Rotate   R: Randomize   C: Clear   Enter: Start"
+                detail = "Space: Rotate   R: Randomize   C: Clear   Esc: Back"
                 if player_board.fleet_ready:
                     status = "Fleet ready. Press Enter to start."
                 elif placement_error:
-                    status = placement_error
+                    status = "Placement blocked"
+                    detail = placement_error
+                    accent = presentation.CORAL
                 else:
-                    length = FLEET[len(player_board.ships)]
+                    ship_name = presentation.SHIP_LABELS[len(player_board.ships)]
                     orientation = "horizontal" if direction == "H" else "vertical"
-                    status = f"Click to place a length-{length} ship ({orientation})."
+                    status = f"Place {ship_name.lower()}"
+                    detail = f"Orientation: {orientation}  |  Space: Rotate  R: Randomize  Esc: Back"
             else:
                 draw_shots(screen, FLEET_GRID, computer_shots)
                 draw_shots(screen, TARGET_GRID, player_shots)
@@ -1017,25 +1073,23 @@ def main(
                         status = "Final ship sinking..."
                     else:
                         result = "victory" if match.winner == 0 else "defeat"
-                        status = f"{result.upper()}  |  Enter: Play Again   Esc: Main Menu"
+                        status = "Victory" if result == "victory" else "Defeat"
+                        accent = presentation.TEAL if result == "victory" else presentation.CORAL
                         if not result_announced:
                             result_announced = True
                             play_result_audio(
                                 result, volumes["music"] / 100, volumes["sfx"] / 100
                             )
                 else:
-                    status = "Your turn." if match.turn == 0 else "Computer's turn."
+                    status = "Your turn" if match.turn == 0 else "Computer's turn"
+                    accent = presentation.TEAL if match.turn == 0 else SUNK_COLOR
                     history = match.shot_history(match.turn)
                     if history and history[-1][1] in ("hit", "sunk"):
                         status += " Shoot again." if match.turn == 0 else " Computer shoots again."
 
-            screen.blit(
-                hud_font.render(status, False, TEXT_COLOR),
-                (MARGIN, FLEET_GRID.bottom + 16),
-            )
-            screen.blit(
-                hud_font.render(detail, False, TEXT_COLOR),
-                (MARGIN, FLEET_GRID.bottom + 48),
+            status_panel = pygame.Rect(MARGIN, FLEET_GRID.bottom + 10, WINDOW_SIZE[0] - 2 * MARGIN, 59)
+            presentation.draw_battle_status(
+                screen, status_panel, button_font, hud_font, status, detail, accent
             )
             controls = current_controls()
             if controls:
@@ -1048,9 +1102,7 @@ def main(
                     hovered = not disabled and rect.collidepoint(mouse_position)
                     screen.blit(setup_hover if hovered else setup_button, rect)
 
-                    color = GRID_COLOR if disabled else (
-                        BACKGROUND_COLOR if hovered else TEXT_COLOR
-                    )
+                    color = BACKGROUND_COLOR if (hovered or disabled) else TEXT_COLOR
                     text = control_font.render(label, False, color)
                     screen.blit(text, text.get_rect(center=rect.center))
 

@@ -19,12 +19,18 @@ class ShipFrames:
 class FleetVisuals:
     def __init__(self, asset_dir, cell_size, fleet):
         self.cell_size = cell_size
+        self.reduced_motion = False
         self.frames = []
         for name, length in zip(SHIP_NAMES, fleet, strict=True):
             width = length * cell_size
             idle = self._load_strip(asset_dir / f"{name}-idle.png", width, 4)
             hit, = self._load_strip(asset_dir / f"{name}-hit.png", width, 1)
             sink = self._load_strip(asset_dir / f"{name}-sink.png", width, 10)
+            wreck = sink[-1].copy()
+            outline = pygame.mask.from_surface(wreck).outline()
+            if len(outline) >= 3:
+                pygame.draw.lines(wreck, (98, 137, 150), True, outline)
+            sink = (*sink[:-1], wreck)
             self.frames.append((
                 ShipFrames(idle, hit, sink),
                 ShipFrames(
@@ -70,6 +76,8 @@ class FleetVisuals:
         return self.frames[index][vertical]
 
     def _sink_frame(self, frames, elapsed):
+        if self.reduced_motion:
+            return frames.sink[-1]
         if elapsed < HIT_MS:
             return frames.hit
         index = min((elapsed - HIT_MS) // SINK_FRAME_MS, len(frames.sink) - 1)
@@ -85,6 +93,8 @@ class FleetVisuals:
             if index in self.player_sinks:
                 elapsed = now - self.player_sinks[index]
                 frame = self._sink_frame(frames, elapsed)
+            elif self.reduced_motion:
+                frame = frames.idle[0]
             elif index in self.player_hits and now - self.player_hits[index] < HIT_MS:
                 frame = frames.hit
             else:
