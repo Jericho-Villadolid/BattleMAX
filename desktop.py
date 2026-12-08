@@ -1,6 +1,7 @@
 from math import sin, tau
 from pathlib import Path
 from random import Random
+import re
 from time import perf_counter
 from concurrent.futures import ThreadPoolExecutor
 
@@ -273,6 +274,83 @@ def draw_how_to_play(screen, title_font, heading_font, hud_font, back_button, ba
     screen.blit(text, text.get_rect(center=back_button.center))
 
 
+CREDITS_PER_PAGE = 4
+
+
+def load_credits(path):
+    try:
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
+    except OSError as error:
+        print(f"Could not read credits: {error}", flush=True)
+        return ()
+
+    entries = []
+    for line in lines:
+        if not line.lstrip().startswith("|"):
+            continue
+        fields = tuple(field.strip() for field in line.strip().strip("|").split("|"))
+        if len(fields) != 5 or fields[0].lower() == "asset path" or fields[0].startswith("---"):
+            continue
+
+        asset, creator, source, license_name, _ = fields
+        link = re.fullmatch(r"\[([^\]]+)\]\([^)]+\)", source)
+        if link:
+            title = link.group(1)
+        elif source and "://" not in source:
+            title = source
+        else:
+            title = asset.replace("`", "").rstrip("/").rsplit("/", 1)[-1]
+        license_name = re.sub(r"\[([^\]]+)\](?:\([^)]+\))?", r"\1", license_name)
+        entry = (title, creator.replace("`", ""), license_name)
+        if entry not in entries:
+            entries.append(entry)
+    return tuple(entries)
+
+
+def fit_credit_text(font, text, width):
+    if font.size(text)[0] <= width:
+        return text
+    while text and font.size(text + "...")[0] > width:
+        text = text[:-1]
+    return text.rstrip() + "..."
+
+
+def draw_credits(screen, title_font, heading_font, hud_font, entries, page, buttons, images):
+    screen.fill(BACKGROUND_COLOR)
+    title = title_font.render("Credits", False, TEXT_COLOR)
+    screen.blit(title, title.get_rect(center=(screen.get_width() // 2, 65)))
+
+    if entries:
+        start = page * CREDITS_PER_PAGE
+        for index, (name, creator, license_name) in enumerate(entries[start:start + CREDITS_PER_PAGE]):
+            panel = pygame.Rect(0, 111 + index * 64, 590, 55)
+            panel.centerx = screen.get_width() // 2
+            pygame.draw.rect(screen, WATER_COLOR, panel)
+            pygame.draw.rect(screen, GRID_COLOR, panel, width=1)
+            name = fit_credit_text(heading_font, name, panel.width - 32)
+            detail = fit_credit_text(hud_font, f"{creator}  |  {license_name}", panel.width - 32)
+            screen.blit(heading_font.render(name, False, TEXT_COLOR), (panel.left + 16, panel.top + 6))
+            screen.blit(hud_font.render(detail, False, TEXT_COLOR), (panel.left + 16, panel.top + 32))
+    else:
+        text = hud_font.render("See assets/CREDITS.md for asset credits.", False, TEXT_COLOR)
+        screen.blit(text, text.get_rect(center=(screen.get_width() // 2, 175)))
+
+    page_count = max(1, (len(entries) + CREDITS_PER_PAGE - 1) // CREDITS_PER_PAGE)
+    footer = hud_font.render(
+        f"Page {page + 1} of {page_count}  |  Full credits: assets/CREDITS.md",
+        False,
+        TEXT_COLOR,
+    )
+    screen.blit(footer, footer.get_rect(center=(screen.get_width() // 2, 382)))
+    mouse_position = pygame.mouse.get_pos()
+    for (label, rect), enabled in zip(buttons, (page > 0, True, page + 1 < page_count)):
+        hovered = enabled and rect.collidepoint(mouse_position)
+        screen.blit(images[1 if hovered else 0], rect)
+        color = (BACKGROUND_COLOR if hovered else TEXT_COLOR) if enabled else GRID_COLOR
+        text = hud_font.render(label, False, color)
+        screen.blit(text, text.get_rect(center=rect.center))
+
+
 def main(
     opponent: str = "random",
     *,
@@ -363,9 +441,17 @@ def main(
         button_left = (WINDOW_SIZE[0] - 200) // 2
         menu_buttons = tuple(
             (label, pygame.Rect(button_left, 200 + index * 56, 200, 44))
-            for index, label in enumerate(("Play", "How to Play", "Settings", "Quit"))
+            for index, label in enumerate(("Play", "How to Play", "Settings", "Credits", "Quit"))
         )
         help_back_button = pygame.Rect(button_left, 408, 200, 44)
+        credit_entries = load_credits(ASSET_DIR / "CREDITS.md")
+        credit_page = 0
+        credit_last_page = max(0, (len(credit_entries) - 1) // CREDITS_PER_PAGE)
+        credits_left = (WINDOW_SIZE[0] - 392) // 2
+        credit_buttons = tuple(
+            (label, pygame.Rect(credits_left + index * 132, 408, 128, 44))
+            for index, label in enumerate(("Previous", "Back", "Next"))
+        )
         settings_rows = tuple(
             pygame.Rect(button_left, 200 + index * 56, 200, 44)
             for index in range(3)
@@ -394,6 +480,10 @@ def main(
         button_images = (
             make_menu_button(ui_atlas, 99, button_size),  # Idle
             make_menu_button(ui_atlas, 66, button_size),  # Selected
+        )
+        credit_images = (
+            make_menu_button(ui_atlas, 99, credit_buttons[0][1].size),
+            make_menu_button(ui_atlas, 66, credit_buttons[0][1].size),
         )
         opponent_names = ("random", "greedy", "expectimax")
         opponent_buttons = tuple(
@@ -431,6 +521,31 @@ def main(
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     return
+
+                if menu_screen == "credits":
+                    action = None
+                    if event.type == pygame.KEYDOWN:
+                        action = {
+                            pygame.K_LEFT: "Previous",
+                            pygame.K_RIGHT: "Next",
+                            pygame.K_RETURN: "Back",
+                            pygame.K_ESCAPE: "Back",
+                        }.get(event.key)
+                    elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                        action = next(
+                            (label for label, rect in credit_buttons if rect.collidepoint(event.pos)),
+                            None,
+                        )
+                    if action == "Back":
+                        play_ui_sound("back")
+                        menu_screen = "main"
+                    elif action == "Previous" and credit_page > 0:
+                        credit_page -= 1
+                        play_ui_sound("select")
+                    elif action == "Next" and credit_page < credit_last_page:
+                        credit_page += 1
+                        play_ui_sound("select")
+                    continue
 
                 if menu_screen == "help":
                     back_key = event.type == pygame.KEYDOWN and event.key in (
@@ -519,6 +634,10 @@ def main(
                             elif label == "How to Play":
                                 menu_screen = "help"
                                 selected_button = activated
+                            elif label == "Credits":
+                                menu_screen = "credits"
+                                selected_button = activated
+                                credit_page = 0
                             else:
                                 menu_screen = "opponent"
                                 selected_button = opponent_names.index(opponent)
@@ -612,7 +731,12 @@ def main(
 
             if menu_screen is not None:
                 is_main_menu = menu_screen == "main"
-                if menu_screen == "help":
+                if menu_screen == "credits":
+                    draw_credits(
+                        screen, title_font, button_font, hud_font,
+                        credit_entries, credit_page, credit_buttons, credit_images,
+                    )
+                elif menu_screen == "help":
                     draw_how_to_play(
                         screen, title_font, button_font, hud_font,
                         help_back_button, button_images[1],
