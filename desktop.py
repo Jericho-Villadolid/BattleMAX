@@ -81,22 +81,22 @@ def build_board_surface():
     return board
 
 
-def draw_grid(screen, font, coordinate_font, board_surface, grid, title):
+def draw_grid(screen, heading_font, hud_font, board_surface, grid, title):
     screen.blit(board_surface, grid.topleft)
 
-    label = font.render(title, True, TEXT_COLOR)
+    label = heading_font.render(title, False, TEXT_COLOR)
     screen.blit(label, label.get_rect(bottomleft=(grid.left, grid.top - 23)))
 
     for index in range(BOARD_SIZE):
         offset = index * CELL_SIZE + CELL_SIZE // 2
 
-        column = coordinate_font.render(str(index + 1), False, TEXT_COLOR)
+        column = hud_font.render(str(index + 1), False, TEXT_COLOR)
         screen.blit(
             column,
             column.get_rect(midbottom=(grid.left + offset, grid.top - 3)),
         )
 
-        row = coordinate_font.render(chr(ord("A") + index), False, TEXT_COLOR)
+        row = hud_font.render(chr(ord("A") + index), False, TEXT_COLOR)
         screen.blit(row, row.get_rect(midright=(grid.left - 5, grid.top + offset)))
 
 
@@ -106,6 +106,24 @@ def cell_at(grid, position):
 
     x, y = position
     return (y - grid.top) // CELL_SIZE, (x - grid.left) // CELL_SIZE
+
+
+def draw_turn_focus(screen, match, player_shots):
+    if match.winner is not None:
+        return
+
+    active_grid = TARGET_GRID if match.turn == 0 else FLEET_GRID
+    pygame.draw.rect(screen, SUNK_COLOR, active_grid.inflate(4, 4), width=2)
+
+    if match.turn != 0:
+        return
+
+    cell = cell_at(TARGET_GRID, pygame.mouse.get_pos())
+    if cell is None or any(shot_cell == cell for shot_cell, _, _ in player_shots):
+        return
+
+    rect = cell_rect(TARGET_GRID, *cell).inflate(-4, -4)
+    pygame.draw.rect(screen, SUNK_COLOR, rect, width=2)
 
 
 def draw_shots(screen, grid, history):
@@ -202,12 +220,11 @@ def main(
     try:
         screen = pygame.display.set_mode(WINDOW_SIZE)
         board_surface = build_board_surface()
-        coordinate_font = pygame.font.Font(
+        hud_font = pygame.font.Font(
             str(ASSET_DIR / "fonts" / "PixelOperatorMono.ttf"), 16
         )
         pygame.display.set_caption("BattleMAX")
         fleet_visuals = FleetVisuals(ASSET_DIR / "graphics" / "ships", CELL_SIZE, FLEET)
-        font = pygame.font.Font(None, 30)
         clock = pygame.time.Clock()
         shot_frames = {}
         shot_sounds = {}
@@ -434,9 +451,9 @@ def main(
                     start_shot_effect(FLEET_GRID, cell, outcome)
 
             screen.fill(BACKGROUND_COLOR)
-            draw_grid(screen, font, coordinate_font, board_surface, FLEET_GRID, "Your fleet")
+            draw_grid(screen, button_font, hud_font, board_surface, FLEET_GRID, "Your fleet")
             draw_grid(
-                screen, font, coordinate_font, board_surface, TARGET_GRID, "Targeting grid"
+                screen, button_font, hud_font, board_surface, TARGET_GRID, "Targeting grid"
             )
             now = pygame.time.get_ticks()
             fleet_visuals.draw_player(screen, FLEET_GRID, player_board.ships, now)
@@ -471,8 +488,10 @@ def main(
                     orientation = "horizontal" if direction == "H" else "vertical"
                     status = f"Click to place a length-{length} ship ({orientation})."
             else:
+                player_shots = match.shot_history(0)
                 draw_shots(screen, FLEET_GRID, match.shot_history(1))
-                draw_shots(screen, TARGET_GRID, match.shot_history(0))
+                draw_shots(screen, TARGET_GRID, player_shots)
+                draw_turn_focus(screen, match, player_shots)
                 visible_effects = []
                 for effect in active_effects:
                     grid, cell, outcome, started_at = effect
@@ -495,11 +514,11 @@ def main(
                         status += " Shoot again." if match.turn == 0 else " Computer shoots again."
 
             screen.blit(
-                font.render(status, True, TEXT_COLOR),
+                hud_font.render(status, False, TEXT_COLOR),
                 (MARGIN, FLEET_GRID.bottom + 16),
             )
             screen.blit(
-                font.render(detail, True, TEXT_COLOR),
+                hud_font.render(detail, False, TEXT_COLOR),
                 (MARGIN, FLEET_GRID.bottom + 48),
             )
             pygame.display.flip()
