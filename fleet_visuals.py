@@ -60,7 +60,7 @@ class FleetVisuals:
         if outcome != "sunk" and (shooter == 0 or outcome != "hit"):
             return
 
-        for index, cells in enumerate(defender.ships):
+        for index, cells in defender.placements.items():
             if cell in cells:
                 if shooter == 0:
                     self.enemy_sinks[index] = (tuple(cells), now)
@@ -87,8 +87,8 @@ class FleetVisuals:
         row, col = cells[0]
         screen.blit(frame, (grid.left + col * self.cell_size, grid.top + row * self.cell_size))
 
-    def draw_player(self, screen, grid, ships, now):
-        for index, cells in enumerate(ships):
+    def draw_player(self, screen, grid, placements, now):
+        for index, cells in placements.items():
             frames = self._frames(index, cells)
             if index in self.player_sinks:
                 elapsed = now - self.player_sinks[index]

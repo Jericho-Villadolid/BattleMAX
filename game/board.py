@@ -24,25 +24,47 @@ def can_place_ship (start, length, direction, occupied_cells):
 
 class Board:
     def __init__(self):
-        self.ships = []
+        self.placements = {}
         self.occupied_cells = set()
         self.shots_received = set()
-    def place_ship(self, start, direction):
-        if len(self.ships) >= len(FLEET):
+
+    @property
+    def ships(self):
+        return [self.placements[index] for index in sorted(self.placements)]
+
+    def next_unplaced_ship(self, after=None):
+        start = 0 if after is None else after + 1
+        for offset in range(len(FLEET)):
+            index = (start + offset) % len(FLEET)
+            if index not in self.placements:
+                return index
+        return None
+
+    def place_ship(self, start, direction, ship_index=None):
+        if self.shots_received:
             return False
-        length = FLEET[len(self.ships)]
+        if ship_index is None:
+            ship_index = self.next_unplaced_ship()
+        if (
+            ship_index is None
+            or not 0 <= ship_index < len(FLEET)
+            or ship_index in self.placements
+        ):
+            return False
+        length = FLEET[ship_index]
         if not can_place_ship(start, length, direction, self.occupied_cells):
             return False
         cells = ship_cells(start, length, direction)
-        self.ships.append(cells)
+        self.placements[ship_index] = cells
         self.occupied_cells.update(cells)
         return True
 
-    def undo_placement(self):
-        if not self.ships or self.shots_received:
+    def retrieve_ship(self, ship_index):
+        if self.shots_received:
             return None
-        cells = self.ships.pop()
-        self.occupied_cells.difference_update(cells)
+        cells = self.placements.pop(ship_index, None)
+        if cells is not None:
+            self.occupied_cells.difference_update(cells)
         return cells
 
     def receive_shot(self, cell):
@@ -60,7 +82,7 @@ class Board:
 
     @property
     def fleet_ready(self):
-        return len(self.ships) == len(FLEET)
+        return len(self.placements) == len(FLEET)
 
     @property
     def defeated(self):
