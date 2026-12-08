@@ -485,9 +485,16 @@ def main(
         result_at = None
         result_announced = False
 
+        paused_at = None
+        paused_total = 0
+
+        def battle_ticks():
+            now = paused_at if paused_at is not None else pygame.time.get_ticks()
+            return now - paused_total
+
         def start_shot_effect(grid, cell, outcome):
             nonlocal next_shot_at, result_at
-            started_at = pygame.time.get_ticks()
+            started_at = battle_ticks()
             if not fleet_visuals.reduced_motion:
                 active_effects.append((grid, cell, outcome, started_at))
             sound = shot_sounds.get(outcome)
@@ -592,6 +599,19 @@ def main(
         setup_button = make_menu_button(ui_atlas, 99, (149, 36))
         setup_hover = make_menu_button(ui_atlas, 66, (149, 36))
 
+        resume_buttons = (("Resume", pygame.Rect(button_left, 208, 200, 44)),)
+        pause_button = (
+            "Pause", pygame.K_ESCAPE,
+            pygame.Rect(TARGET_GRID.right - 149, FLEET_GRID.bottom + 79, 149, 36),
+        )
+
+        def current_controls():
+            if match is None:
+                return setup_buttons
+            if result_announced:
+                return result_buttons
+            return (pause_button,) if match.winner is None else ()
+
         menu_screen = "main"
         selected_button = 0
         play_music(MENU_MUSIC, volumes["music"] / 100)
@@ -609,6 +629,20 @@ def main(
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     return
+
+                if paused_at is not None:
+                    resume_key = event.type == pygame.KEYDOWN and event.key in (
+                        pygame.K_ESCAPE, pygame.K_RETURN,
+                    )
+                    resume_click = (
+                        event.type == pygame.MOUSEBUTTONDOWN and event.button == 1
+                        and resume_buttons[0][1].collidepoint(event.pos)
+                    )
+                    if resume_key or resume_click:
+                        paused_total += pygame.time.get_ticks() - paused_at
+                        paused_at = None
+                        play_ui_sound("confirm")
+                    continue
 
                 if menu_screen == "credits":
                     action = None
@@ -746,7 +780,7 @@ def main(
                     continue
 
                 action_key = event.key if event.type == pygame.KEYDOWN else None
-                controls = setup_buttons if match is None else result_buttons if result_announced else ()
+                controls = current_controls()
                 clicked_control = False
                 if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                     for _, key, rect in controls:
@@ -798,6 +832,10 @@ def main(
                             menu_screen = "main"
                             selected_button = 0
                         play_music(MENU_MUSIC, volumes["music"] / 100)
+                    elif match.winner is None and action_key == pygame.K_ESCAPE:
+                        paused_at = pygame.time.get_ticks()
+                        play_ui_sound("back")
+                        continue
 
                 if clicked_control:
                     continue
@@ -817,7 +855,7 @@ def main(
                 elif (
                     match.winner is None
                     and match.turn == 0
-                    and pygame.time.get_ticks() >= next_shot_at
+                    and battle_ticks() >= next_shot_at
                 ):
                     cell = cell_at(TARGET_GRID, event.pos)
                     tried = {shot_cell for shot_cell, _, _ in match.shot_history(0)}
@@ -825,9 +863,18 @@ def main(
                         outcome, sunk_length = match.fire(0, cell)
                         last_shot = describe_shot(0, cell, outcome, sunk_length)
                         fleet_visuals.record_shot(
-                            0, computer_board, cell, outcome, pygame.time.get_ticks()
+                            0, computer_board, cell, outcome, battle_ticks()
                         )
                         start_shot_effect(TARGET_GRID, cell, outcome)
+
+            if paused_at is not None:
+                draw_menu(
+                    screen, title_font, button_font, resume_buttons,
+                    button_images, 0, "Paused",
+                )
+                pygame.display.flip()
+                clock.tick(60)
+                continue
 
             if menu_screen is not None:
                 is_main_menu = menu_screen == "main"
@@ -875,7 +922,7 @@ def main(
                 match is not None
                 and match.winner is None
                 and match.turn == 1
-                and pygame.time.get_ticks() >= next_shot_at
+                and battle_ticks() >= next_shot_at
             ):
                 if pending_shot is None:
                     history = match.shot_history(1)
@@ -893,7 +940,7 @@ def main(
                     outcome, sunk_length = match.fire(1, cell)
                     last_shot = describe_shot(1, cell, outcome, sunk_length)
                     fleet_visuals.record_shot(
-                        1, player_board, cell, outcome, pygame.time.get_ticks()
+                        1, player_board, cell, outcome, battle_ticks()
                     )
                     start_shot_effect(FLEET_GRID, cell, outcome)
 
@@ -917,7 +964,7 @@ def main(
                 screen, button_font, hud_font, board_surface, TARGET_GRID,
                 "Targeting grid", target_status,
             )
-            now = pygame.time.get_ticks()
+            now = battle_ticks()
             fleet_visuals.draw_player(screen, FLEET_GRID, player_board.ships, now)
             fleet_visuals.draw_enemy(screen, TARGET_GRID, now)
             if match is None and not player_board.fleet_ready:
@@ -990,7 +1037,7 @@ def main(
                 hud_font.render(detail, False, TEXT_COLOR),
                 (MARGIN, FLEET_GRID.bottom + 48),
             )
-            controls = setup_buttons if match is None else result_buttons if result_announced else ()
+            controls = current_controls()
             if controls:
                 mouse_position = pygame.mouse.get_pos()
                 for label, key, rect in controls:
