@@ -37,7 +37,7 @@ GRID_TOP = 64
 
 FLEET_GRID = pygame.Rect(MARGIN, GRID_TOP, GRID_SIZE, GRID_SIZE)
 TARGET_GRID = FLEET_GRID.move(GRID_SIZE + MARGIN, 0)
-WINDOW_SIZE = (TARGET_GRID.right + MARGIN, FLEET_GRID.bottom + 88)
+WINDOW_SIZE = (TARGET_GRID.right + MARGIN, FLEET_GRID.bottom + 133)
 BACKGROUND_COLOR = (17, 27, 43)
 WATER_COLOR = (28, 57, 79)
 GRID_COLOR = (79, 112, 135)
@@ -339,6 +339,20 @@ def main(
             (label, pygame.Rect(button_left, 180 + index * 54, 200, 44))
             for index, label in enumerate(("Random", "Greedy", "Expectimax", "Back"))
         )
+        setup_actions = (
+            ("Rotate", pygame.K_SPACE),
+            ("Randomize", pygame.K_r),
+            ("Clear", pygame.K_c),
+            ("Start Battle", pygame.K_RETURN),
+        )
+        setup_buttons = tuple(
+            (label, key, pygame.Rect(MARGIN + index * 161, FLEET_GRID.bottom + 79, 149, 36))
+            for index, (label, key) in enumerate(setup_actions)
+        )
+        setup_font = pygame.font.Font(bold_font_path, 16)
+        setup_button = make_menu_button(ui_atlas, 99, (149, 36))
+        setup_hover = make_menu_button(ui_atlas, 66, (149, 36))
+
         menu_screen = "main"
         selected_button = 0
         play_music(MENU_MUSIC)
@@ -401,9 +415,18 @@ def main(
                             menu_screen = None
                     continue
 
-                if event.type == pygame.KEYDOWN:
+                action_key = event.key if event.type == pygame.KEYDOWN else None
+                clicked_setup_button = False
+                if match is None and event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    for _, key, rect in setup_buttons:
+                        if rect.collidepoint(event.pos):
+                            action_key = key
+                            clicked_setup_button = True
+                            break
+
+                if action_key is not None:
                     if match is None:
-                        if event.key == pygame.K_RETURN and player_board.fleet_ready:
+                        if action_key == pygame.K_RETURN and player_board.fleet_ready:
                             computer_board = build_random_board(placement_rng)
                             match = Match(player_board, computer_board)
                             play_music(BATTLE_MUSIC)
@@ -417,17 +440,17 @@ def main(
                                 shot_policy = GreedyPolicy()
                             else:
                                 shot_policy = choose_random_shot
-                        elif event.key == pygame.K_SPACE and not player_board.fleet_ready:
+                        elif action_key == pygame.K_SPACE and not player_board.fleet_ready:
                             direction = "V" if direction == "H" else "H"
                             placement_error = ""
-                        elif event.key == pygame.K_r:
+                        elif action_key == pygame.K_r:
                             player_board = build_random_board(placement_rng)
                             placement_error = ""
-                        elif event.key == pygame.K_c:
+                        elif action_key == pygame.K_c:
                             player_board = Board()
                             direction = "H"
                             placement_error = ""
-                    elif result_announced and event.key == pygame.K_RETURN:
+                    elif result_announced and action_key == pygame.K_RETURN:
                         player_board = Board()
                         direction = "H"
                         placement_error = ""
@@ -439,6 +462,9 @@ def main(
                         result_at = None
                         result_announced = False
                         play_music(MENU_MUSIC)
+
+                if clicked_setup_button:
+                    continue
 
                 if event.type != pygame.MOUSEBUTTONDOWN or event.button != 1:
                     continue
@@ -536,7 +562,7 @@ def main(
                             pygame.draw.rect(screen, outline, rect, width=2)
 
             if match is None:
-                detail = "Space to rotate   |   R to randomize   |   C to clear"
+                detail = "Space: Rotate   R: Randomize   C: Clear   Enter: Start"
                 if player_board.fleet_ready:
                     status = "Fleet ready. Press Enter to start."
                 elif placement_error:
@@ -585,6 +611,22 @@ def main(
                 hud_font.render(detail, False, TEXT_COLOR),
                 (MARGIN, FLEET_GRID.bottom + 48),
             )
+            if match is None:
+                mouse_position = pygame.mouse.get_pos()
+                for label, key, rect in setup_buttons:
+                    disabled = (
+                        (key == pygame.K_RETURN and not player_board.fleet_ready)
+                        or (key == pygame.K_SPACE and player_board.fleet_ready)
+                    )
+                    hovered = not disabled and rect.collidepoint(mouse_position)
+                    screen.blit(setup_hover if hovered else setup_button, rect)
+
+                    color = GRID_COLOR if disabled else (
+                        BACKGROUND_COLOR if hovered else TEXT_COLOR
+                    )
+                    text = setup_font.render(label, False, color)
+                    screen.blit(text, text.get_rect(center=rect.center))
+
             pygame.display.flip()
             clock.tick(60)
     finally:
