@@ -1,3 +1,4 @@
+from math import sin, tau
 from pathlib import Path
 from random import Random
 from time import perf_counter
@@ -19,7 +20,7 @@ ASSET_DIR = Path(__file__).resolve().parent / "assets"
 # Sprite sheet, frame count, milliseconds per frame, WAV, next-shot delay.
 SHOT_EFFECTS = {
     "miss": ("water-splash.png", 9, 50, "shot_miss.wav", 300),
-    "hit": ("hit-spark.png", 6, 55, "shot_hit_padded.wav", 180),
+    "hit": ("hit-spark.png", 6, 55, "shot_hit.wav", 180),
     "sunk": ("explosion.png", 10, 70, "ship_sunk.wav", 400),
 }
 GRID_SIZE = BOARD_SIZE * CELL_SIZE
@@ -114,7 +115,6 @@ def main(
     depth: int = 2,
     sample_size: int = 32,
     candidate_limit: int = 6,
-    
 ):
     pygame.mixer.pre_init(frequency=44100, size=-16, channels=2, buffer=1024)
     pygame.init()
@@ -126,9 +126,24 @@ def main(
         clock = pygame.time.Clock()
         shot_frames = {}
         shot_sounds = {}
-        audio_available = pygame.mixer.get_init() is not None
+        mixer_format = pygame.mixer.get_init()
+        audio_available = mixer_format is not None
         if audio_available:
             pygame.mixer.set_num_channels(16)
+            sample_rate, sample_format, output_channels = mixer_format
+            if sample_format == -16:
+                # Keep the audio output awake between short effects.
+                tone = bytearray()
+                for frame in range(sample_rate // 10):
+                    sample = round(16 * sin(tau * 180 * frame / sample_rate))
+                    tone.extend(
+                        sample.to_bytes(2, byteorder="little", signed=True)
+                        * output_channels
+                    )
+
+                keepalive_sound = pygame.mixer.Sound(buffer=bytes(tone))
+                pygame.mixer.set_reserved(1)
+                pygame.mixer.Channel(0).play(keepalive_sound, loops=-1)
         for outcome, (sprite_name, frame_count, _, sound_name, _) in SHOT_EFFECTS.items():
             shot_frames[outcome] = load_shot_frames(sprite_name, frame_count)
             if audio_available:
@@ -142,9 +157,13 @@ def main(
             nonlocal next_shot_at
             started_at = pygame.time.get_ticks()
             active_effects.append((grid, cell, outcome, started_at))
-            next_shot_at = started_at + SHOT_EFFECTS[outcome][4]
-
             sound = shot_sounds.get(outcome)
+            effect_delay_ms = SHOT_EFFECTS[outcome][4]
+            sound_duration_ms = (
+                round(sound.get_length() * 1000) if sound is not None else 0
+            )
+            next_shot_at = started_at + max(effect_delay_ms, sound_duration_ms) + 80
+
             if sound is not None:
                 channel = pygame.mixer.find_channel(force=False)
                 if channel is not None:
@@ -215,6 +234,7 @@ def main(
                         outcome, sunk_length = match.fire(0, cell)
                         last_shot = describe_shot(0, cell, outcome, sunk_length)
                         start_shot_effect(TARGET_GRID, cell, outcome)
+
             if (
                 match is not None
                 and match.winner is None
