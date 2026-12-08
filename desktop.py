@@ -1,3 +1,4 @@
+from pathlib import Path
 from random import Random
 from time import perf_counter
 from concurrent.futures import ThreadPoolExecutor
@@ -14,6 +15,13 @@ from ai.greedy_policy import GreedyPolicy
 from ai.expectimax_policy import ExpectimaxPolicy
 
 CELL_SIZE = 32
+ASSET_DIR = Path(__file__).resolve().parent / "assets"
+# Sprite sheet, frame count, milliseconds per frame, WAV, next-shot delay.
+SHOT_EFFECTS = {
+    "miss": ("water-splash.png", 9, 50, "shot_miss.wav", 300),
+    "hit": ("hit-spark.png", 6, 55, "shot_hit_padded.wav", 180),
+    "sunk": ("explosion.png", 10, 70, "ship_sunk.wav", 400),
+}
 GRID_SIZE = BOARD_SIZE * CELL_SIZE
 MARGIN = 24
 GRID_TOP = 64
@@ -38,6 +46,19 @@ def cell_rect(grid, row, col):
         CELL_SIZE,
         CELL_SIZE,
     )
+
+
+def load_shot_frames(filename, frame_count):
+    path = ASSET_DIR / "graphics" / "effects" / filename
+    strip = pygame.image.load(str(path)).convert_alpha()
+    expected_size = (frame_count * CELL_SIZE, CELL_SIZE)
+    if strip.get_size() != expected_size:
+        raise ValueError(f"Expected a {expected_size} sprite strip in {path}")
+
+    return [
+        strip.subsurface((index * CELL_SIZE, 0, CELL_SIZE, CELL_SIZE))
+        for index in range(frame_count)
+    ]
 
 
 def draw_grid(screen, font, grid, title, occupied_cells=frozenset()):
@@ -93,7 +114,9 @@ def main(
     depth: int = 2,
     sample_size: int = 32,
     candidate_limit: int = 6,
+    
 ):
+    pygame.mixer.pre_init(frequency=44100, size=-16, channels=2, buffer=1024)
     pygame.init()
     executor = ThreadPoolExecutor(max_workers=1)
     try:
@@ -101,6 +124,31 @@ def main(
         pygame.display.set_caption("BattleMAX")
         font = pygame.font.Font(None, 30)
         clock = pygame.time.Clock()
+        shot_frames = {}
+        shot_sounds = {}
+        audio_available = pygame.mixer.get_init() is not None
+        if audio_available:
+            pygame.mixer.set_num_channels(16)
+        for outcome, (sprite_name, frame_count, _, sound_name, _) in SHOT_EFFECTS.items():
+            shot_frames[outcome] = load_shot_frames(sprite_name, frame_count)
+            if audio_available:
+                path = ASSET_DIR / "audio" / "sfx" / "battle" / sound_name
+                shot_sounds[outcome] = pygame.mixer.Sound(str(path))
+
+        active_effects = []
+        next_shot_at = 0
+
+        def start_shot_effect(grid, cell, outcome):
+            nonlocal next_shot_at
+            started_at = pygame.time.get_ticks()
+            active_effects.append((grid, cell, outcome, started_at))
+            next_shot_at = started_at + SHOT_EFFECTS[outcome][4]
+
+            sound = shot_sounds.get(outcome)
+            if sound is not None:
+                channel = pygame.mixer.find_channel(force=False)
+                if channel is not None:
+                    channel.play(sound)
 
         placement_rng = Random()
         targeting_rng = Random()
@@ -147,6 +195,8 @@ def main(
                         placement_error = ""
                         match = None
                         last_shot = ""
+                        active_effects.clear()
+                        next_shot_at = 0
 
                 if event.type != pygame.MOUSEBUTTONDOWN or event.button != 1:
                     continue
@@ -164,8 +214,13 @@ def main(
                     if cell is not None and cell not in tried:
                         outcome, sunk_length = match.fire(0, cell)
                         last_shot = describe_shot(0, cell, outcome, sunk_length)
-
-            if match is not None and match.winner is None and match.turn == 1:
+                        start_shot_effect(TARGET_GRID, cell, outcome)
+            if (
+                match is not None
+                and match.winner is None
+                and match.turn == 1
+                and pygame.time.get_ticks() >= next_shot_at
+            ):
                 if pending_shot is None:
                     history = match.shot_history(1)
                     if opponent == "expectimax":
@@ -181,6 +236,7 @@ def main(
                     pending_shot = None
                     outcome, sunk_length = match.fire(1, cell)
                     last_shot = describe_shot(1, cell, outcome, sunk_length)
+                    start_shot_effect(FLEET_GRID, cell, outcome)
 
             screen.fill(BACKGROUND_COLOR)
             draw_grid(screen, font, FLEET_GRID, "Your fleet", player_board.occupied_cells)
@@ -199,6 +255,17 @@ def main(
             else:
                 draw_shots(screen, FLEET_GRID, match.shot_history(1))
                 draw_shots(screen, TARGET_GRID, match.shot_history(0))
+                now = pygame.time.get_ticks()
+                visible_effects = []
+                for effect in active_effects:
+                    grid, cell, outcome, started_at = effect
+                    frame_ms = SHOT_EFFECTS[outcome][2]
+                    frame_index = (now - started_at) // frame_ms
+                    frames = shot_frames[outcome]
+                    if frame_index < len(frames):
+                        screen.blit(frames[frame_index], cell_rect(grid, *cell))
+                        visible_effects.append(effect)
+                active_effects[:] = visible_effects
                 detail = last_shot
 
                 if match.winner is not None:
