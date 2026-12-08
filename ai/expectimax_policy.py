@@ -85,7 +85,7 @@ def rank_shots(
         (cell, _expected_cost(cell, layouts, tried, depth - 1, candidate_limit))
         for cell in _rank_cells(layouts, tried)[:candidate_limit]
     ]
-    return sorted(scored, key=lambda shot: shot[1])
+    return sorted(scored, key=lambda shot: (shot[1], shot[0]))
 
 
 class ExpectimaxPolicy:

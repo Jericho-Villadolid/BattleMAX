@@ -83,3 +83,24 @@ is 0.5 seconds per decision.
 | 2 | 32 | 6 | 90 | 0.054046 s | 0.115374 s | 0 |
 
 A desktop match against Expectimax completed through the winner screen.
+
+## Reproduce the paper benchmark
+
+From the repository root, run:
+
+```bash
+python evaluate_benchmark.py --tuning benchmark-paper-settings.json --layouts 100 --output-dir benchmark-results
+```
+
+The benchmark runs random, greedy probability, and Expectimax independently
+against the same 100 held-out fleets. Greedy and Expectimax use the same fleet
+sample size. The checked-in settings were selected on a separate tuning set.
+
+- `benchmark-results/benchmark-final.json` contains the seeds, policy settings,
+  shots to sink, and decision time for every shot.
+- `benchmark-results/benchmark-summary.md` contains the policy summary and
+  the paired Expectimax-minus-greedy result with a 95% bootstrap interval.
+  A negative difference means Expectimax used fewer shots.
+
+The fixed settings and seeds reproduce the shot counts and paired interval.
+Decision times vary with hardware and system load.
