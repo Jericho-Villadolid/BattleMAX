@@ -157,12 +157,36 @@ def timed_policy(policy, history, rng):
     return cell
 
 
-def play_music(path):
+def play_music(path, *, loops=-1):
     if pygame.mixer.get_init() is None:
         return
     pygame.mixer.music.load(str(path))
     pygame.mixer.music.set_volume(0.35)
-    pygame.mixer.music.play(loops=-1)
+    pygame.mixer.music.play(loops=loops)
+
+
+def play_result_audio(result):
+    if pygame.mixer.get_init() is None:
+        return
+
+    theme = RESULT_MUSIC[result]
+    try:
+        play_music(theme, loops=0)
+        return
+    except (OSError, pygame.error) as error:
+        print(f"Could not play result theme {theme}: {error}", flush=True)
+
+    pygame.mixer.music.set_volume(0.12)
+    fallback = ASSET_DIR / "audio" / "sfx" / "battle" / f"{result}.wav"
+    try:
+        sound = pygame.mixer.Sound(str(fallback))
+    except (OSError, pygame.error) as error:
+        print(f"Could not play result cue {fallback}: {error}", flush=True)
+        return
+
+    channel = pygame.mixer.find_channel(force=False)
+    if channel is not None:
+        channel.play(sound)
 
 
 def make_menu_button(atlas, tile_x, size):
@@ -255,13 +279,26 @@ def main(
             if audio_available:
                 path = ASSET_DIR / "audio" / "sfx" / "battle" / sound_name
                 shot_sounds[outcome] = pygame.mixer.Sound(str(path))
-        
 
-        result_at = None
-        result_announced = False
+        ui_sounds = {}
+        if audio_available:
+            ui_sfx = ASSET_DIR / "audio" / "sfx" / "ui"
+            for name in ("select", "confirm", "back", "error"):
+                sound = pygame.mixer.Sound(str(ui_sfx / f"{name}.wav"))
+                sound.set_volume(0.55)
+                ui_sounds[name] = sound
+
+        def play_ui_sound(name):
+            sound = ui_sounds.get(name)
+            if sound is not None:
+                channel = pygame.mixer.find_channel(force=False)
+                if channel is not None:
+                    channel.play(sound)
 
         active_effects = []
         next_shot_at = 0
+        result_at = None
+        result_announced = False
 
         def start_shot_effect(grid, cell, outcome):
             nonlocal next_shot_at, result_at
@@ -322,6 +359,7 @@ def main(
 
                 if menu_screen is not None:
                     buttons = menu_buttons if menu_screen == "main" else opponent_buttons
+                    previous_button = selected_button
                     activated = None
                     if event.type == pygame.KEYDOWN:
                         if event.key == pygame.K_UP:
@@ -343,16 +381,22 @@ def main(
                                 activated = index
                                 break
 
+                    if activated is None and selected_button != previous_button:
+                        play_ui_sound("select")
+
                     if activated is not None:
                         if menu_screen == "main":
                             if activated == 1:
                                 return
+                            play_ui_sound("confirm")
                             menu_screen = "opponent"
                             selected_button = opponent_names.index(opponent)
                         elif activated == len(opponent_buttons) - 1:
+                            play_ui_sound("back")
                             menu_screen = "main"
                             selected_button = 0
                         else:
+                            play_ui_sound("confirm")
                             opponent = opponent_names[activated]
                             menu_screen = None
                     continue
@@ -404,8 +448,10 @@ def main(
                     if cell is not None and not player_board.fleet_ready:
                         if player_board.place_ship(cell, direction):
                             placement_error = ""
+                            play_ui_sound("confirm")
                         else:
                             placement_error = "Keep the ship on the grid and clear of other ships."
+                            play_ui_sound("error")
                 elif (
                     match.winner is None
                     and match.turn == 0
@@ -522,14 +568,9 @@ def main(
                     else:
                         result = "victory" if match.winner == 0 else "defeat"
                         status = f"{result.upper()}  |  Press Enter to play again"
-
                         if not result_announced:
                             result_announced = True
-                            if audio_available:
-                                pygame.mixer.music.load(str(RESULT_MUSIC[result]))
-                                pygame.mixer.music.set_volume(0.35)
-                                pygame.mixer.music.play(loops=0)
-
+                            play_result_audio(result)
                 else:
                     status = "Your turn." if match.turn == 0 else "Computer's turn."
                     history = match.shot_history(match.turn)
