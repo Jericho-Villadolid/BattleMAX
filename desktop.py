@@ -377,7 +377,11 @@ def main(
                             placement_error = ""
                         else:
                             placement_error = "Keep the ship on the grid and clear of other ships."
-                elif match.winner is None and match.turn == 0:
+                elif (
+                    match.winner is None
+                    and match.turn == 0
+                    and pygame.time.get_ticks() >= next_shot_at
+                ):
                     cell = cell_at(TARGET_GRID, event.pos)
                     tried = {shot_cell for shot_cell, _, _ in match.shot_history(0)}
                     if cell is not None and cell not in tried:
