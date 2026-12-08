@@ -17,6 +17,9 @@ from ai.expectimax_policy import ExpectimaxPolicy
 
 CELL_SIZE = 32
 ASSET_DIR = Path(__file__).resolve().parent / "assets"
+MUSIC_DIR = ASSET_DIR / "audio" / "music"
+MENU_MUSIC = MUSIC_DIR / "Upbeat Sim Strategy Hospital.wav"
+BATTLE_MUSIC = MUSIC_DIR / "Rock'n Roll Beat Em All.wav"
 # Sprite sheet, frame count, milliseconds per frame, WAV, next-shot delay.
 SHOT_EFFECTS = {
     "miss": ("water-splash.png", 9, 50, "shot_miss.wav", 300),
@@ -109,6 +112,60 @@ def timed_policy(policy, history, rng):
     return cell
 
 
+def play_music(path):
+    if pygame.mixer.get_init() is None:
+        return
+    pygame.mixer.music.load(str(path))
+    pygame.mixer.music.set_volume(0.35)
+    pygame.mixer.music.play(loops=-1)
+
+
+def make_menu_button(atlas, tile_x, size):
+    tile = atlas.subsurface((tile_x, 0, 32, 32))
+    button = pygame.Surface(size, pygame.SRCALPHA)
+    border = 6
+
+    source_edges = (0, border, 32 - border, 32)
+    width, height = size
+    target_x = (0, border, width - border, width)
+    target_y = (0, border, height - border, height)
+
+    for row in range(3):
+        for col in range(3):
+            source = pygame.Rect(
+                source_edges[col],
+                source_edges[row],
+                source_edges[col + 1] - source_edges[col],
+                source_edges[row + 1] - source_edges[row],
+            )
+            destination = pygame.Rect(
+                target_x[col],
+                target_y[row],
+                target_x[col + 1] - target_x[col],
+                target_y[row + 1] - target_y[row],
+            )
+            piece = pygame.transform.scale(tile.subsurface(source), destination.size)
+            button.blit(piece, destination.topleft)
+
+    return button
+
+
+def draw_main_menu(screen, title_font, button_font, buttons, button_images, selected):
+    screen.fill(BACKGROUND_COLOR)
+    title = title_font.render("BattleMAX", False, TEXT_COLOR)
+    screen.blit(title, title.get_rect(center=(screen.get_width() // 2, 128)))
+
+    for index, (label, rect) in enumerate(buttons):
+        focused = index == selected
+        screen.blit(button_images[1 if focused else 0], rect)
+        if focused:
+            pygame.draw.rect(screen, SUNK_COLOR, rect.inflate(6, 6), width=2)
+
+        label_color = BACKGROUND_COLOR if focused else TEXT_COLOR
+        text = button_font.render(label, False, label_color)
+        screen.blit(text, text.get_rect(center=rect.center))
+
+
 def main(
     opponent: str = "random",
     *,
@@ -169,6 +226,26 @@ def main(
                 if channel is not None:
                     channel.play(sound)
 
+        bold_font_path = str(ASSET_DIR / "fonts" / "PixelOperator-Bold.ttf")
+        title_font = pygame.font.Font(bold_font_path, 48)
+        button_font = pygame.font.Font(bold_font_path, 24)
+
+        button_left = (WINDOW_SIZE[0] - 200) // 2
+        menu_buttons = (
+            ("Play", pygame.Rect(button_left, 200, 200, 44)),
+            ("Quit", pygame.Rect(button_left, 256, 200, 44)),
+        )
+        ui_atlas_path = ASSET_DIR / "graphics" / "ui" / "large-tilemap.png"
+        ui_atlas = pygame.image.load(str(ui_atlas_path)).convert_alpha()
+        button_size = menu_buttons[0][1].size
+        button_images = (
+            make_menu_button(ui_atlas, 99, button_size),  # Idle
+            make_menu_button(ui_atlas, 66, button_size),  # Selected
+        )
+        show_main_menu = True
+        selected_button = 0
+        play_music(MENU_MUSIC)
+
         placement_rng = Random()
         targeting_rng = Random()
         player_board = Board()
@@ -183,11 +260,34 @@ def main(
                 if event.type == pygame.QUIT:
                     return
 
+                if show_main_menu:
+                    if event.type == pygame.MOUSEMOTION:
+                        for index, (_, rect) in enumerate(menu_buttons):
+                            if rect.collidepoint(event.pos):
+                                selected_button = index
+                                break
+                    elif event.type == pygame.KEYDOWN:
+                        if event.key == pygame.K_UP:
+                            selected_button = (selected_button - 1) % len(menu_buttons)
+                        elif event.key == pygame.K_DOWN:
+                            selected_button = (selected_button + 1) % len(menu_buttons)
+                        elif event.key == pygame.K_RETURN:
+                            if selected_button == 1:
+                                return
+                            show_main_menu = False
+                    elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                        if menu_buttons[1][1].collidepoint(event.pos):
+                            return
+                        if menu_buttons[0][1].collidepoint(event.pos):
+                            show_main_menu = False
+                    continue
+
                 if event.type == pygame.KEYDOWN:
                     if match is None:
                         if event.key == pygame.K_RETURN and player_board.fleet_ready:
                             computer_board = build_random_board(placement_rng)
                             match = Match(player_board, computer_board)
+                            play_music(BATTLE_MUSIC)
                             if opponent == "expectimax":
                                 shot_policy = ExpectimaxPolicy(
                                     depth=depth,
@@ -216,6 +316,7 @@ def main(
                         last_shot = ""
                         active_effects.clear()
                         next_shot_at = 0
+                        play_music(MENU_MUSIC)
 
                 if event.type != pygame.MOUSEBUTTONDOWN or event.button != 1:
                     continue
@@ -234,6 +335,19 @@ def main(
                         outcome, sunk_length = match.fire(0, cell)
                         last_shot = describe_shot(0, cell, outcome, sunk_length)
                         start_shot_effect(TARGET_GRID, cell, outcome)
+
+            if show_main_menu:
+                draw_main_menu(
+                    screen,
+                    title_font,
+                    button_font,
+                    menu_buttons,
+                    button_images,
+                    selected_button,
+                )
+                pygame.display.flip()
+                clock.tick(60)
+                continue
 
             if (
                 match is not None
