@@ -1,0 +1,9 @@
+{
+    "fleet_seed":  4101,
+    "targeting_seed":  4102,
+    "selected_settings":  {
+                              "depth":  2,
+                              "sample_size":  32,
+                              "candidate_limit":  6
+                          }
+}
