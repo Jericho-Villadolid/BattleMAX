@@ -679,7 +679,7 @@ def main(
             "Menu", pygame.K_ESCAPE,
             pygame.Rect(TARGET_GRID.right - 32, 14, 32, 32),
         )
-        result_button_left = (WINDOW_SIZE[0] - 310) // 2
+        result_button_left = (WINDOW_SIZE[0] - (3 * 149 + 2 * 12)) // 2
         result_buttons = tuple(
             (
                 label,
@@ -687,7 +687,8 @@ def main(
                 pygame.Rect(result_button_left + index * 161, FLEET_GRID.bottom + 79, 149, 36),
             )
             for index, (label, key) in enumerate((
-                ("Play Again", pygame.K_RETURN),
+                ("Rematch", pygame.K_RETURN),
+                ("Reposition Fleet", pygame.K_p),
                 ("Main Menu", pygame.K_ESCAPE),
             ))
         )
@@ -754,6 +755,26 @@ def main(
             paused_at = None
             paused_total = 0
             play_music(MENU_MUSIC, volumes["music"] / 100)
+
+        computer_board = None
+        shot_policy = None
+
+        def start_match():
+            nonlocal match, computer_board, shot_policy
+            computer_board = build_random_board(placement_rng)
+            match = Match(player_board, computer_board)
+
+            if opponent == "expectimax":
+                shot_policy = ExpectimaxPolicy(
+                    depth=depth, sample_size=sample_size, candidate_limit=candidate_limit
+                )
+            elif opponent == "greedy":
+                shot_policy = GreedyPolicy()
+            else:
+                shot_policy = choose_random_shot
+
+            play_music(BATTLE_MUSIC, volumes["music"] / 100)
+            play_ui_sound("confirm")
 
         while True:
             for event in pygame.event.get():
@@ -960,20 +981,7 @@ def main(
                 if action_key is not None:
                     if match is None:
                         if action_key == pygame.K_RETURN and player_board.fleet_ready:
-                            computer_board = build_random_board(placement_rng)
-                            match = Match(player_board, computer_board)
-                            play_music(BATTLE_MUSIC, volumes["music"] / 100)
-                            play_ui_sound("confirm")
-                            if opponent == "expectimax":
-                                shot_policy = ExpectimaxPolicy(
-                                    depth=depth,
-                                    sample_size=sample_size,
-                                    candidate_limit=candidate_limit,
-                                )
-                            elif opponent == "greedy":
-                                shot_policy = GreedyPolicy()
-                            else:
-                                shot_policy = choose_random_shot
+                            start_match()
                         elif action_key == pygame.K_SPACE and not player_board.fleet_ready:
                             direction = "V" if direction == "H" else "H"
                             placement_error = ""
@@ -989,13 +997,26 @@ def main(
                             direction = "H"
                             placement_error = ""
                             play_ui_sound("back")
-                    elif result_announced and action_key in (pygame.K_RETURN, pygame.K_ESCAPE):
-                        return_to_menu = action_key == pygame.K_ESCAPE
-                        play_ui_sound("back" if return_to_menu else "confirm")
+                    elif result_announced and action_key in (
+                        pygame.K_RETURN, pygame.K_p, pygame.K_ESCAPE
+                    ):
+                        previous_fleet = tuple(player_board.placements.items())
                         reset_match()
-                        if return_to_menu:
+
+                        if action_key == pygame.K_ESCAPE:
+                            play_ui_sound("back")
                             menu_screen = "main"
                             selected_button = 0
+                        else:
+                            for index, cells in previous_fleet:
+                                facing = "H" if cells[0][0] == cells[-1][0] else "V"
+                                player_board.place_ship(cells[0], facing, index)
+                            selected_ship = player_board.next_unplaced_ship()
+
+                            if action_key == pygame.K_RETURN:
+                                start_match()
+                            else:
+                                play_ui_sound("confirm")
 
                 if clicked_control:
                     continue
