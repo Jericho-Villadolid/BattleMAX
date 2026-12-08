@@ -134,7 +134,7 @@ def cell_at(grid, position):
     return (y - grid.top) // CELL_SIZE, (x - grid.left) // CELL_SIZE
 
 
-def draw_turn_focus(screen, match, player_shots, mouse_position):
+def draw_turn_focus(screen, match, player_shots, mouse_position, keyboard_target=None):
     if match.winner is not None:
         return
 
@@ -145,12 +145,16 @@ def draw_turn_focus(screen, match, player_shots, mouse_position):
     if match.turn != 0:
         return
 
-    cell = cell_at(TARGET_GRID, mouse_position)
-    if cell is None or any(shot_cell == cell for shot_cell, _, _ in player_shots):
+    cell = keyboard_target if keyboard_target is not None else cell_at(TARGET_GRID, mouse_position)
+    if cell is None:
+        return
+
+    tried = any(shot_cell == cell for shot_cell, _, _ in player_shots)
+    if tried and keyboard_target is None:
         return
 
     rect = cell_rect(TARGET_GRID, *cell).inflate(-4, -4)
-    pygame.draw.rect(screen, accent, rect, width=2)
+    pygame.draw.rect(screen, GRID_COLOR if tried else accent, rect, width=2)
 
 
 def draw_shot_marker(screen, center, outcome):
@@ -732,6 +736,7 @@ def main(
         match = None
         last_shot = ""
         pending_shot = None
+        keyboard_target = None
 
         def reset_match():
             nonlocal match, player_board, selected_ship, direction, placement_error, last_shot
@@ -764,7 +769,8 @@ def main(
         shot_policy = None
 
         def start_match():
-            nonlocal match, computer_board, shot_policy
+            nonlocal match, computer_board, shot_policy, keyboard_target
+            keyboard_target = None
             computer_board = build_random_board(placement_rng)
             match = Match(player_board, computer_board)
 
@@ -1028,8 +1034,36 @@ def main(
                 if clicked_control:
                     continue
 
-                if event.type != pygame.MOUSEBUTTONDOWN or event.button != 1:
+                mouse_click = event.type == pygame.MOUSEBUTTONDOWN and event.button == 1
+                if match is None and not mouse_click:
                     continue
+
+                shot_target = None
+                if match is not None and match.winner is None and match.turn == 0:
+                    if event.type == pygame.MOUSEMOTION:
+                        if cell_at(TARGET_GRID, event.pos) is not None:
+                            keyboard_target = None
+                    elif mouse_click:
+                        shot_target = cell_at(TARGET_GRID, event.pos)
+                        if shot_target is not None:
+                            keyboard_target = None
+                    elif event.type == pygame.KEYDOWN:
+                        offsets = {
+                            pygame.K_UP: (-1, 0),
+                            pygame.K_DOWN: (1, 0),
+                            pygame.K_LEFT: (0, -1),
+                            pygame.K_RIGHT: (0, 1),
+                        }
+                        if event.key in offsets:
+                            row, col = keyboard_target or (0, 0)
+                            dr, dc = offsets[event.key]
+                            keyboard_target = (
+                                max(0, min(BOARD_SIZE - 1, row + dr)),
+                                max(0, min(BOARD_SIZE - 1, col + dc)),
+                            )
+                        elif event.key == pygame.K_RETURN:
+                            keyboard_target = keyboard_target or (0, 0)
+                            shot_target = keyboard_target
 
                 if match is None:
                     roster_index = next(
@@ -1060,7 +1094,7 @@ def main(
                     and match.turn == 0
                     and battle_ticks() >= next_shot_at
                 ):
-                    cell = cell_at(TARGET_GRID, event.pos)
+                    cell = shot_target
                     tried = {shot_cell for shot_cell, _, _ in match.shot_history(0)}
                     if cell is not None and cell not in tried:
                         outcome, sunk_length = match.fire(0, cell)
@@ -1196,7 +1230,9 @@ def main(
             else:
                 draw_shots(screen, FLEET_GRID, computer_shots)
                 draw_shots(screen, TARGET_GRID, player_shots)
-                draw_turn_focus(screen, match, player_shots, display.pointer())
+                draw_turn_focus(
+                    screen, match, player_shots, display.pointer(), keyboard_target
+                )
                 visible_effects = []
                 for effect in active_effects:
                     grid, cell, outcome, started_at = effect
