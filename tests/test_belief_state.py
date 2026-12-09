@@ -1,12 +1,15 @@
 import unittest
 
+from random import Random
+
 from ai.belief_state import (
     compatible_layouts,
     enumerate_layouts,
     outcome_probabilities,
+    placement_options,
     sample_layouts,
 )
-from random import Random
+from game.placement import build_random_board
 
 
 class EnumerateLayoutsTests(unittest.TestCase):
@@ -112,3 +115,36 @@ class SampleLayoutsTests(unittest.TestCase):
         layouts = sample_layouts(2, (2, 2), (), Random(17), node_budget=1)
 
         self.assertEqual(layouts, [])
+
+    def test_empty_board_samples_vary_across_all_ship_lengths(self):
+        fleet = (5, 4, 3, 3, 2)
+        first = sample_layouts(10, fleet, (), Random(17), sample_size=32)
+        self.assertEqual(len(first), 32)
+        self.assertEqual(len(set(first)), 32)
+        for length in set(fleet):
+            with self.subTest(length=length):
+                variants = {tuple(ship for ship in layout if len(ship) == length) for layout in first}
+                self.assertGreater(len(variants), 16)
+
+    def test_constrained_sampler_refills_and_reproduces_real_feedback(self):
+        board = build_random_board(Random(13))
+        shot_order = [(row, col) for row in range(10) for col in range(10)]
+        Random(14).shuffle(shot_order)
+        history = tuple((cell, *board.receive_shot(cell)) for cell in shot_order[:70])
+        samples = sample_layouts(10, (5, 4, 3, 3, 2), history, Random(15), sample_size=32)
+
+        self.assertEqual(len(samples), 32)
+        self.assertEqual(list(compatible_layouts(samples, history)), samples)
+
+    def test_hypothetical_feedback_filters_placements_without_changing_parent(self):
+        fleet = (2,)
+        history = (((0, 0), "hit", None),)
+        target = (0, 1)
+        horizontal = frozenset({(0, 0), target})
+        parent = placement_options(2, fleet, history)[2]
+        sink = placement_options(2, fleet, (*history, (target, "sunk", 2)))[2]
+        miss = placement_options(2, fleet, (*history, (target, "miss", None)))[2]
+        self.assertIn(horizontal, parent)
+        self.assertIn(horizontal, sink)
+        self.assertNotIn(horizontal, miss)
+        self.assertEqual(placement_options(2, fleet, history)[2], parent)

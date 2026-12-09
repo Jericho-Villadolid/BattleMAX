@@ -1,6 +1,8 @@
 from config import BOARD_SIZE, FLEET
 
 def ship_cells (start, length, direction):
+    if direction not in ("H", "V"):
+        raise ValueError("Direction must be H or V.")
     row, col = start
     cells = []
     for offset in range(length):

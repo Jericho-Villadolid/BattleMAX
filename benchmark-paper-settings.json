@@ -1,9 +1,44 @@
 {
-    "fleet_seed":  4101,
-    "targeting_seed":  4102,
-    "selected_settings":  {
-                              "depth":  2,
-                              "sample_size":  32,
-                              "candidate_limit":  6
-                          }
+  "fleet_seed": 4101,
+  "targeting_seed": 4102,
+  "layout_count": 100,
+  "selected_settings": {
+    "depth": 2,
+    "sample_size": 16,
+    "candidate_limit": 6
+  },
+  "trials": [
+    {
+      "settings": {
+        "depth": 2,
+        "sample_size": 16,
+        "candidate_limit": 4
+      },
+      "mean_shots_to_sink": 49.13
+    },
+    {
+      "settings": {
+        "depth": 2,
+        "sample_size": 16,
+        "candidate_limit": 6
+      },
+      "mean_shots_to_sink": 48.24
+    },
+    {
+      "settings": {
+        "depth": 2,
+        "sample_size": 32,
+        "candidate_limit": 4
+      },
+      "mean_shots_to_sink": 48.73
+    },
+    {
+      "settings": {
+        "depth": 2,
+        "sample_size": 32,
+        "candidate_limit": 6
+      },
+      "mean_shots_to_sink": 50.53
+    }
+  ]
 }

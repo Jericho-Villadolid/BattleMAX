@@ -1,12 +1,10 @@
 import json
+import logging
 from math import sin, tau
-import os
 from pathlib import Path
 from random import Random
 import re
-import sys
 from tempfile import NamedTemporaryFile
-from time import perf_counter
 from concurrent.futures import ThreadPoolExecutor
 
 import pygame
@@ -16,12 +14,16 @@ from game.board import Board, can_place_ship, ship_cells
 from game.placement import build_random_board
 from ai.random_policy import choose_random_shot
 from game.engine import Match
+from game.user_paths import config_directory
 from fleet_visuals import FleetVisuals
 from game_display import DISPLAY_MODES, GameDisplay, configure_windows_dpi
 import presentation
 from argparse import ArgumentParser
 from ai.greedy_policy import GreedyPolicy
+from ai.genetic_learning import GeneticLearning
+from ai.opponents import OPPONENT_LABELS
 from ai.expectimax_policy import ExpectimaxPolicy
+from ai.density_policy import choose_density_shot
 
 CELL_SIZE = 32
 ASSET_DIR = Path(__file__).resolve().parent / "assets"
@@ -186,12 +188,12 @@ def describe_shot(player, cell, outcome, sunk_length):
     return f"{actor} fired at {coordinate} — {result}."
 
 
-def timed_policy(policy, history, rng):
-    start = perf_counter()
-    cell = policy(history, rng)
-    elapsed = perf_counter() - start
-    print(f"expectimax_decision_seconds={elapsed:.6f}", flush=True)
-    return cell
+def resolve_ai_shot(pending_shot, history, rng):
+    try:
+        return pending_shot.result()
+    except Exception:
+        logging.getLogger(__name__).exception("AI decision failed. Using placement density.")
+        return choose_density_shot(history, rng)
 
 
 def play_music(path, volume, *, loops=-1):
@@ -431,15 +433,7 @@ DEFAULT_VOLUMES = {"music": 35, "sfx": 100}
 
 
 def settings_file_path():
-    if os.name == "nt":
-        base = os.environ.get("LOCALAPPDATA")
-        directory = Path(base) if base else Path.home() / "AppData" / "Local"
-    elif sys.platform == "darwin":
-        directory = Path.home() / "Library" / "Application Support"
-    else:
-        base = os.environ.get("XDG_CONFIG_HOME")
-        directory = Path(base) if base and Path(base).is_absolute() else Path.home() / ".config"
-    return directory / "BattleMAX" / "settings.json"
+    return config_directory() / "settings.json"
 
 
 def load_settings(path):
@@ -493,14 +487,17 @@ def main(
     depth: int = 2,
     sample_size: int = 32,
     candidate_limit: int = 6,
+    branch_sample_size: int = 0,
 ):
     configure_windows_dpi()
     pygame.mixer.pre_init(frequency=44100, size=-16, channels=2, buffer=1024)
     pygame.init()
     executor = ThreadPoolExecutor(max_workers=1)
+    learning_future = None
     try:
         settings_path = settings_file_path()
         volumes, reduced_motion, display_mode = load_settings(settings_path)
+        genetic_learning = GeneticLearning(settings_path.with_name("genetic-learning.sqlite3"))
         display = GameDisplay(WINDOW_SIZE, display_mode)
         screen = display.canvas
         board_surface = build_board_surface()
@@ -568,7 +565,7 @@ def main(
             return now - paused_total
 
         def start_shot_effect(grid, cell, outcome):
-            nonlocal next_shot_at, result_at, last_shot_marker
+            nonlocal next_shot_at, result_at, last_shot_marker, learning_future
             last_shot_marker = (grid, cell)
             started_at = battle_ticks()
             if not fleet_visuals.reduced_motion:
@@ -581,6 +578,8 @@ def main(
             next_shot_at = started_at + max(effect_delay_ms, sound_duration_ms) + 80
             if match.winner is not None:
                 result_at = started_at + max(1000, sound_duration_ms)
+                if opponent == "genetic":
+                    learning_future = executor.submit(genetic_learning.record_match, match)
 
             if sound is not None:
                 channel = pygame.mixer.find_channel(force=False)
@@ -654,10 +653,10 @@ def main(
             make_menu_button(ui_atlas, 99, button_size),  # Idle
             make_menu_button(ui_atlas, 66, button_size),  # Selected
         )
-        opponent_names = ("random", "greedy", "expectimax")
+        opponent_names = tuple(OPPONENT_LABELS)
         opponent_buttons = tuple(
             (label, pygame.Rect(28, 151 + index * 60, 200, 44))
-            for index, label in enumerate(("Random", "Greedy", "Expectimax", "Back"))
+            for index, label in enumerate((*OPPONENT_LABELS.values(), "Back"))
         )
         setup_actions = (
             ("Rotate", pygame.K_SPACE),
@@ -776,10 +775,15 @@ def main(
 
             if opponent == "expectimax":
                 shot_policy = ExpectimaxPolicy(
-                    depth=depth, sample_size=sample_size, candidate_limit=candidate_limit
+                    depth=depth, sample_size=sample_size, candidate_limit=candidate_limit,
+                    branch_sample_size=branch_sample_size,
                 )
+            elif opponent == "genetic":
+                if learning_future is not None:
+                    learning_future.result()
+                shot_policy = genetic_learning.policy()
             elif opponent == "greedy":
-                shot_policy = GreedyPolicy()
+                shot_policy = GreedyPolicy(sample_size=sample_size)
             else:
                 shot_policy = choose_random_shot
 
@@ -1148,16 +1152,9 @@ def main(
             ):
                 if pending_shot is None:
                     history = match.shot_history(1)
-                    if opponent == "expectimax":
-                        pending_shot = executor.submit(
-                            timed_policy, shot_policy, history, targeting_rng
-                        )
-                    else:
-                        pending_shot = executor.submit(
-                            shot_policy, history, targeting_rng
-                        )
+                    pending_shot = executor.submit(shot_policy, history, targeting_rng)
                 elif pending_shot.done():
-                    cell = pending_shot.result()
+                    cell = resolve_ai_shot(pending_shot, match.shot_history(1), targeting_rng)
                     pending_shot = None
                     outcome, sunk_length = match.fire(1, cell)
                     last_shot = describe_shot(1, cell, outcome, sunk_length)
@@ -1263,7 +1260,7 @@ def main(
                         status = "Victory" if result == "victory" else "Defeat"
                         accent = presentation.TEAL if result == "victory" else presentation.CORAL
                         history = computer_shots if show_opponent_stats else player_shots
-                        side = opponent.title() if show_opponent_stats else "You"
+                        side = OPPONENT_LABELS[opponent] if show_opponent_stats else "You"
                         shots = len(history)
                         hits = sum(outcome in ("hit", "sunk") for _, outcome, _ in history)
                         accuracy = hits / shots if shots else 0
@@ -1298,23 +1295,29 @@ def main(
             display.present()
             clock.tick(60)
     finally:
+        if learning_future is not None:
+            learning_future.result()
         executor.shutdown(wait=False, cancel_futures=True)
         pygame.quit()
 
 if __name__ == "__main__":
     parser = ArgumentParser(description="Launch BattleMAX.")
     parser.add_argument(
-        "--opponent", choices=("random", "greedy", "expectimax"), default="random"
+        "--opponent", choices=tuple(OPPONENT_LABELS), default="random"
     )
     parser.add_argument("--depth", type=int, default=2)
     parser.add_argument("--sample-size", type=int, default=32)
     parser.add_argument("--candidate-limit", type=int, default=6)
+    parser.add_argument("--branch-sample-size", type=int, default=0)
     args = parser.parse_args()
     if min(args.depth, args.sample_size, args.candidate_limit) < 1:
         parser.error("--depth, --sample-size, and --candidate-limit must be positive")
+    if args.branch_sample_size < 0:
+        parser.error("--branch-sample-size must be nonnegative")
     main(
         args.opponent,
         depth=args.depth,
         sample_size=args.sample_size,
         candidate_limit=args.candidate_limit,
+        branch_sample_size=args.branch_sample_size,
     )

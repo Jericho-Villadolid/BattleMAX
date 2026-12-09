@@ -1,0 +1,40 @@
+{
+  "training_fleet_seed": 4501,
+  "ga_seed": 4502,
+  "layouts": 128,
+  "midgame_layouts": 64,
+  "population_size": 20,
+  "generations": 14,
+  "minimum_weights": {
+    "hunt_arrangement": 1,
+    "hunt_checkerboard": 1,
+    "target_arrangement": 1,
+    "target_proximity": 1,
+    "target_checkerboard": 0
+  },
+  "fitness": "mean additional shots to sink all ships",
+  "best_per_generation": [
+    40.7265625,
+    40.7265625,
+    40.5234375,
+    40.484375,
+    40.484375,
+    40.484375,
+    40.484375,
+    40.484375,
+    40.484375,
+    40.4765625,
+    40.4765625,
+    40.4765625,
+    40.4765625,
+    40.4765625,
+    40.4765625
+  ],
+  "weights": {
+    "hunt_arrangement": 10,
+    "hunt_checkerboard": 1,
+    "target_arrangement": 1,
+    "target_proximity": 10,
+    "target_checkerboard": 0
+  }
+}

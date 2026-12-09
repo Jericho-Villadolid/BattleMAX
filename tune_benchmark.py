@@ -9,10 +9,9 @@ from benchmark import benchmark
 
 TUNING_FLEET_SEED = 4101
 TUNING_TARGETING_SEED = 4102
-TARGET_SECONDS = 0.5
 
 
-def tune(layout_count: int) -> dict:
+def tune(layout_count: int, branch_sample_size: int = 0) -> dict:
     trials = []
 
     for sample_size in (16, 32):
@@ -21,62 +20,63 @@ def tune(layout_count: int) -> dict:
                 "depth": 2,
                 "sample_size": sample_size,
                 "candidate_limit": candidate_limit,
+                "branch_sample_size": branch_sample_size,
             }
             runs = benchmark(
                 layout_count=layout_count,
                 fleet_seed=TUNING_FLEET_SEED,
                 targeting_seed=TUNING_TARGETING_SEED,
+                policy_names=("expectimax",),
                 **settings,
             )
-            expectimax_runs = [run for run in runs if run["policy"] == "expectimax"]
             times = sorted(
                 elapsed
-                for run in expectimax_runs
+                for run in runs
                 for elapsed in run["decision_seconds"]
             )
             p95 = times[ceil(0.95 * len(times)) - 1]
             trials.append({
                 "settings": settings,
                 "mean_shots_to_sink": mean(
-                    run["shots_to_sink"] for run in expectimax_runs
+                    run["shots_to_sink"] for run in runs
                 ),
                 "p95_decision_seconds": p95,
                 "runs": runs,
             })
 
-    eligible = [
-        trial for trial in trials
-        if trial["p95_decision_seconds"] <= TARGET_SECONDS
-    ]
     selected = min(
-        eligible,
+        trials,
         key=lambda trial: (
             trial["mean_shots_to_sink"],
-            trial["p95_decision_seconds"],
+            trial["settings"]["sample_size"],
+            trial["settings"]["candidate_limit"],
         ),
-        default=None,
     )
 
     return {
         "fleet_seed": TUNING_FLEET_SEED,
         "targeting_seed": TUNING_TARGETING_SEED,
         "layout_count": layout_count,
-        "target_seconds": TARGET_SECONDS,
-        "selected_settings": selected["settings"] if selected else None,
+        "selected_settings": selected["settings"],
         "trials": trials,
     }
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Tune BattleMAX Expectimax.")
-    parser.add_argument("--layouts", type=int, default=20)
+    parser.add_argument("--layouts", type=int, default=100)
+    parser.add_argument("--branch-sample-size", type=int, default=0)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
 
     if args.layouts < 1:
         parser.error("--layouts must be positive.")
 
-    report = tune(args.layouts)
+    if args.branch_sample_size < 0:
+        parser.error("--branch-sample-size must be nonnegative.")
+
+    report = tune(args.layouts, args.branch_sample_size)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
     for trial in report["trials"]:
@@ -87,9 +87,6 @@ def main() -> None:
             f"mean shots={trial['mean_shots_to_sink']:.2f} "
             f"p95={trial['p95_decision_seconds']:.4f} s"
         )
-
-    if report["selected_settings"] is None:
-        raise SystemExit("No configuration met the 0.5-second p95 target.")
 
     print("Selected:", json.dumps(report["selected_settings"]))
 

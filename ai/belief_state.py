@@ -1,5 +1,6 @@
 from collections import Counter
 from collections.abc import Iterable, Iterator
+from functools import lru_cache
 from random import Random
 
 from game.board import ship_cells
@@ -10,10 +11,11 @@ Layout = tuple[Placement, ...]
 Feedback = tuple[str, int | None]
 Shot = tuple[Cell, str, int | None]
 
+@lru_cache(maxsize=32)
 def _placements_by_length(
     board_size: int, lengths: tuple[int, ...]
-) -> dict[int, list[Placement]]:
-    placements: dict[int, list[Placement]] = {}
+) -> dict[int, tuple[Placement, ...]]:
+    placements: dict[int, tuple[Placement, ...]] = {}
 
     for length in dict.fromkeys(lengths):
         options = []
@@ -26,7 +28,7 @@ def _placements_by_length(
                     if all(r < board_size and c < board_size for r, c in cells):
                         options.append(frozenset(cells))
 
-        placements[length] = options
+        placements[length] = tuple(options)
 
     return placements
 
@@ -40,19 +42,6 @@ def enumerate_layouts(
 
     lengths = tuple(sorted(fleet, reverse=True))
     placements = _placements_by_length(board_size, lengths)
-
-    for length in dict.fromkeys(lengths):
-        options = []
-        directions = ("H",) if length == 1 else ("H", "V")
-
-        for row in range(board_size):
-            for col in range(board_size):
-                for direction in directions:
-                    cells = ship_cells((row, col), length, direction)
-                    if all(r < board_size and c < board_size for r, c in cells):
-                        options.append(frozenset(cells))
-
-        placements[length] = options
 
     def extend(
         layout: Layout, occupied: frozenset[Cell], previous_index: int
@@ -141,20 +130,31 @@ def outcome_probabilities(
     return probabilities
 
 
-def _placement_matches_history(placement: Placement, history: tuple[Shot, ...]) -> bool:
-    tried_on_ship: set[Cell] = set()
+@lru_cache(maxsize=128)
+def placement_options(
+    board_size: int, fleet: tuple[int, ...], history: tuple[Shot, ...]
+) -> dict[int, tuple[Placement, ...]]:
+    """Find individual placements consistent with the feedback they intersect."""
+    if not history:
+        return _placements_by_length(board_size, fleet)
 
-    for cell, outcome, sunk_length in history:
-        if cell not in placement:
-            continue
+    cell, outcome, sunk_length = history[-1]
+    tried = {shot_cell for shot_cell, _, _ in history}
+    previous = placement_options(board_size, fleet, history[:-1])
 
-        expected = predict_feedback((placement,), cell, tried_on_ship)
-        if expected != (outcome, sunk_length):
+    def matches(option: Placement) -> bool:
+        if cell not in option:
+            return True
+        if outcome == "miss":
             return False
+        if option <= tried:
+            return (outcome, sunk_length) == ("sunk", len(option))
+        return (outcome, sunk_length) == ("hit", None)
 
-        tried_on_ship.add(cell)
-
-    return True
+    return {
+        length: tuple(option for option in options if matches(option))
+        for length, options in previous.items()
+    }
 
 
 def sample_layouts(
@@ -166,58 +166,82 @@ def sample_layouts(
     sample_size: int = 128,
     node_budget: int = 25_000,
 ) -> list[Layout]:
-    """Collect compatible fleets using bounded randomized backtracking."""
+    """Restart after each fleet, with a shared budget of placement checks."""
     if board_size < 1 or any(length < 1 for length in fleet):
         raise ValueError("Board size and ship lengths must be positive.")
     if sample_size < 1 or node_budget < 1:
         raise ValueError("Sample size and node budget must be positive.")
 
+    def bit(cell: Cell) -> int:
+        row, col = cell
+        return 1 << (row * board_size + col)
+
     history = tuple(shot_history)
-    required_cells = {cell for cell, outcome, _ in history if outcome != "miss"}
-    lengths = tuple(sorted(fleet, reverse=True))
-    placements = _placements_by_length(board_size, lengths)
-
-    for length, options in placements.items():
-        compatible = [
-            option for option in options
-            if _placement_matches_history(option, history)
+    hits = {
+        cell for cell, outcome, _ in history if outcome != "miss"
+    }
+    if any(not (0 <= row < board_size and 0 <= col < board_size) for row, col in hits):
+        return []
+    required = sum(bit(cell) for cell in hits)
+    options = {
+        length: tuple((sum(map(bit, ship)), ship) for ship in ships)
+        for length, ships in placement_options(board_size, fleet, history).items()
+    }
+    by_hit = {
+        bit(cell): [
+            (length, mask, ship)
+            for length, placements in options.items()
+            for mask, ship in placements if mask & bit(cell)
         ]
-        rng.shuffle(compatible)
-        placements[length] = compatible
+        for cell in sorted(hits)
+    }
+    # Cover the most constrained hit first. Prefer options that explain more hits.
+    hit_order = sorted(by_hit, key=lambda flag: len(by_hit[flag]))
 
-    # At each depth, track which observed hits the remaining ships could cover.
-    possible_cells: list[set[Cell]] = [set() for _ in range(len(lengths) + 1)]
-    for depth in range(len(lengths) - 1, -1, -1):
-        possible_cells[depth] = possible_cells[depth + 1].union(
-            *placements[lengths[depth]]
-        )
+    def random_candidates(length: int) -> Iterator[tuple[int, int, Placement]]:
+        placements = options[length]
+        if placements:
+            first = rng.randrange(len(placements))
+            yield length, *placements[first]
+            indices = [index for index in range(len(placements)) if index != first]
+            rng.shuffle(indices)
+            for index in indices:
+                yield length, *placements[index]
 
-    samples: list[Layout] = []
-
-    def search(layout: Layout, occupied: frozenset[Cell], previous_index: int) -> None:
+    def search(remaining: tuple[int, ...], occupied: int, uncovered: int) -> Layout | None:
         nonlocal node_budget
-        depth = len(layout)
+        if not remaining:
+            return () if not uncovered else None
+        if uncovered.bit_count() > sum(remaining) or not node_budget:
+            return None
 
-        if not (required_cells - occupied) <= possible_cells[depth]:
-            return
-        if depth == len(lengths):
-            samples.append(layout)
-            return
+        if uncovered:
+            flag = next(flag for flag in hit_order if flag & uncovered)
+            candidates = by_hit[flag].copy()
+            rng.shuffle(candidates)
+            candidates.sort(key=lambda entry: -(entry[1] & uncovered).bit_count())
+        else:
+            candidates = random_candidates(remaining[0])
 
-        length = lengths[depth]
-        first_index = 0
-        if depth > 0 and length == lengths[depth - 1]:
-            first_index = previous_index + 1
-
-        options = placements[length]
-        for index in range(first_index, len(options)):
-            if node_budget == 0 or len(samples) == sample_size:
-                return
-
+        for length, mask, ship in candidates:
+            if not node_budget:
+                break
             node_budget -= 1
-            candidate = options[index]
-            if occupied.isdisjoint(candidate):
-                search((*layout, candidate), occupied | candidate, index)
+            if mask & occupied or length not in remaining:
+                continue
+            index = remaining.index(length)
+            rest = remaining[:index] + remaining[index + 1:]
+            tail = search(rest, occupied | mask, uncovered & ~mask)
+            if tail is not None:
+                return (ship, *tail)
+        return None
 
-    search((), frozenset(), -1)
+    samples = []
+    lengths = list(fleet)
+    for _ in range(sample_size):
+        rng.shuffle(lengths)
+        layout = search(tuple(lengths), 0, required)
+        if layout is None:
+            break
+        samples.append(tuple(sorted(layout, key=lambda ship: (-len(ship), min(ship)))))
     return samples
