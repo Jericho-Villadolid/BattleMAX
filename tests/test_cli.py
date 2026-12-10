@@ -27,3 +27,26 @@ class TerminalMatchTests(unittest.TestCase):
             result.stdout.rstrip().endswith(("You win!", "Computer wins!")),
             "The terminal match ended without announcing a winner.",
         )
+
+    def test_input_ending_early_exits_cleanly(self):
+        main_file = Path(__file__).resolve().parents[1] / "main.py"
+        result = subprocess.run(
+            [sys.executable, str(main_file)],
+            input="R\nA1\n",
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Game abandoned.", result.stdout)
+
+    def test_board_is_drawn_before_each_shot(self):
+        main_file = Path(__file__).resolve().parents[1] / "main.py"
+        result = subprocess.run(
+            [sys.executable, str(main_file), "--opponent", "greedy"],
+            input="R\nA1\n",
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertIn("Targeting grid", result.stdout)

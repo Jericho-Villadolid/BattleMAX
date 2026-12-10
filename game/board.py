@@ -1,6 +1,8 @@
 from config import BOARD_SIZE, FLEET
 
 def ship_cells (start, length, direction):
+    if direction not in ("H", "V"):
+        raise ValueError("Direction must be 'H' or 'V'.")
     row, col = start
     cells = []
     for offset in range(length):
@@ -27,6 +29,11 @@ class Board:
         self.placements = {}
         self.occupied_cells = set()
         self.shots_received = set()
+        self.locked = False
+
+    def lock(self):
+        """Freeze the fleet. A match locks both boards so ships cannot move."""
+        self.locked = True
 
     @property
     def ships(self):
@@ -41,7 +48,7 @@ class Board:
         return None
 
     def place_ship(self, start, direction, ship_index=None):
-        if self.shots_received:
+        if self.locked or self.shots_received:
             return False
         if ship_index is None:
             ship_index = self.next_unplaced_ship()
@@ -60,7 +67,7 @@ class Board:
         return True
 
     def retrieve_ship(self, ship_index):
-        if self.shots_received:
+        if self.locked or self.shots_received:
             return None
         cells = self.placements.pop(ship_index, None)
         if cells is not None:

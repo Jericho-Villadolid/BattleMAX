@@ -4,10 +4,9 @@ from ai.belief_state import (
     Cell,
     Feedback,
     Layout,
+    LayoutPool,
     Shot,
     predict_feedback,
-    compatible_layouts,
-    sample_layouts,
 )
 from random import Random
 from ai.random_policy import choose_random_shot
@@ -101,23 +100,21 @@ class ExpectimaxPolicy:
         self.depth = depth
         self.sample_size = sample_size
         self.candidate_limit = candidate_limit
-        self._layouts: tuple[Layout, ...] = ()
+        self._pool = LayoutPool(BOARD_SIZE, FLEET, sample_size)
+
+    @property
+    def fallbacks(self) -> int:
+        """Decisions where no compatible fleet was found and the shot was random."""
+        return self._pool.empty_decisions
 
     def __call__(self, shot_history: tuple[Shot, ...], rng: Random) -> Cell:
-        self._layouts = tuple(compatible_layouts(self._layouts, shot_history))
-        if not self._layouts:
-            self._layouts = tuple(
-                sample_layouts(
-                    BOARD_SIZE, FLEET, shot_history, rng,
-                    sample_size=self.sample_size,
-                )
-            )
-        if not self._layouts:
+        layouts = tuple(self._pool.update(shot_history, rng))
+        if not layouts:
             return choose_random_shot(shot_history, rng)
 
         tried = frozenset(cell for cell, _, _ in shot_history)
         ranked = rank_shots(
-            self._layouts, tried,
+            layouts, tried,
             depth=self.depth,
             candidate_limit=self.candidate_limit,
         )

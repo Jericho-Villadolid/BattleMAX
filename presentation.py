@@ -18,6 +18,7 @@ OPPONENT_DETAILS = {
     "Random": ("Random", "Picks from untried cells.", "A good first match."),
     "Greedy": ("Greedy", "Chooses the most likely hit", "based on possible fleets."),
     "Expectimax": ("Expectimax", "Looks ahead at possible", "shot outcomes."),
+    "Genetic": ("Genetic Algorithm", "Uses evolved targeting weights", "and adapts to your fleet habits."),
     "Back": ("Main menu", "Return to the title screen.", ""),
 }
 SHIP_LABELS = ("Aircraft carrier", "Battleship", "Cruiser", "Submarine", "Patrol boat")
@@ -174,6 +175,7 @@ def draw_manifest(screen, panel, heading_font, hud_font, placements, selected, o
     pygame.draw.rect(screen, PANEL, panel)
     pygame.draw.rect(screen, EDGE, panel, width=1)
     screen.blit(heading_font.render("Fleet roster", False, TEXT), (panel.x + 15, panel.y + 13))
+    screen.blit(hud_font.render(f"Opponent: {opponent.title()}", False, MUTED), (panel.x + 15, panel.y + 42))
     screen.blit(hud_font.render(f"Opponent: {opponent.title()}", False, MUTED), (panel.x + 15, panel.y + 42))
     for index, (name, row) in enumerate(zip(SHIP_LABELS, fleet_roster_rows(panel))):
         placed = index in placements

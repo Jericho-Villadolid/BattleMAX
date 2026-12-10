@@ -2,11 +2,9 @@ from random import Random
 
 from ai.belief_state import (
     Cell,
-    Layout,
+    LayoutPool,
     Shot,
-    compatible_layouts,
     outcome_probabilities,
-    sample_layouts,
 )
 from ai.random_policy import choose_random_shot
 from config import BOARD_SIZE, FLEET
@@ -19,23 +17,19 @@ class GreedyPolicy:
         if sample_size < 1:
             raise ValueError("Sample size must be positive.")
         self.sample_size = sample_size
-        self._layouts: list[Layout] = []
+        self._pool = LayoutPool(BOARD_SIZE, FLEET, sample_size)
+
+    @property
+    def fallbacks(self) -> int:
+        """Decisions where no compatible fleet was found and the shot was random."""
+        return self._pool.empty_decisions
 
     def __call__(self, shot_history: tuple[Shot, ...], rng: Random) -> Cell:
-        self._layouts = list(compatible_layouts(self._layouts, shot_history))
-        if not self._layouts:
-            self._layouts = sample_layouts(
-                BOARD_SIZE,
-                FLEET,
-                shot_history,
-                rng,
-                sample_size=self.sample_size,
-            )
-
-        if not self._layouts:
+        layouts = self._pool.update(shot_history, rng)
+        if not layouts:
             return choose_random_shot(shot_history, rng)
 
-        probabilities = outcome_probabilities(BOARD_SIZE, self._layouts, shot_history)
+        probabilities = outcome_probabilities(BOARD_SIZE, layouts, shot_history)
         if not probabilities:
             raise ValueError("No untried cells remain.")
 
