@@ -61,6 +61,9 @@ def run_policy(policy, layout_seed: int, targeting_seed: int) -> dict:
         # Decisions where the sampler found no compatible fleet and the policy
         # fired at random instead. Policies without a sampler report zero.
         "fallback_decisions": getattr(policy, "fallbacks", 0),
+        # Decisions where the sampler found no compatible fleet and the policy
+        # fired at random instead. Policies without a sampler report zero.
+        "fallback_decisions": getattr(policy, "fallbacks", 0),
     }
 
 
@@ -74,7 +77,9 @@ def benchmark(
     candidate_limit: int,
     policies: tuple[str, ...] = ALL_POLICIES,
     start: int = 0,
-) -> list[dict]:
+    
+    ) -> list[dict]:
+    """Run layouts ``start`` to ``layout_count - 1`` of the seeded sequence."""
     """Run layouts ``start`` to ``layout_count - 1`` of the seeded sequence."""
     fleet_rng = Random(fleet_seed)
     targeting_rng = Random(targeting_seed)
@@ -83,6 +88,8 @@ def benchmark(
     for index in range(layout_count):
         layout_seed = fleet_rng.getrandbits(64)
         policy_seed = targeting_rng.getrandbits(64)
+        if index < start:
+            continue
         if index < start:
             continue
         greedy_settings = {"sample_size": sample_size}

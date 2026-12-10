@@ -176,6 +176,7 @@ def draw_manifest(screen, panel, heading_font, hud_font, placements, selected, o
     pygame.draw.rect(screen, EDGE, panel, width=1)
     screen.blit(heading_font.render("Fleet roster", False, TEXT), (panel.x + 15, panel.y + 13))
     screen.blit(hud_font.render(f"Opponent: {opponent.title()}", False, MUTED), (panel.x + 15, panel.y + 42))
+    screen.blit(hud_font.render(f"Opponent: {opponent.title()}", False, MUTED), (panel.x + 15, panel.y + 42))
     for index, (name, row) in enumerate(zip(SHIP_LABELS, fleet_roster_rows(panel))):
         placed = index in placements
         focused = index == selected

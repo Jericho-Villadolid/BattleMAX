@@ -7,6 +7,9 @@ class Match:
         first_board.lock()
         second_board.lock()
         self._boards = (first_board, second_board)
+        first_board.lock()
+        second_board.lock()
+        self._boards = (first_board, second_board)
         self.turn = 0
         self.winner = None
         self._shot_history = ([], [])

@@ -1,11 +1,14 @@
 import json
 from math import sin, tau
 import os
+import os
 from pathlib import Path
 from random import Random
 import re
 import sys
+import sys
 from tempfile import NamedTemporaryFile
+from time import perf_counter
 from time import perf_counter
 from concurrent.futures import ThreadPoolExecutor
 import logging
@@ -584,6 +587,7 @@ def main(
 
         def start_shot_effect(grid, cell, outcome):
             nonlocal next_shot_at, result_at, last_shot_marker
+            nonlocal next_shot_at, result_at, last_shot_marker
             last_shot_marker = (grid, cell)
             started_at = battle_ticks()
             if not fleet_visuals.reduced_motion:
@@ -808,6 +812,7 @@ def main(
 
             if opponent == "expectimax":
                 shot_policy = ExpectimaxPolicy(
+                    depth=depth, sample_size=sample_size, candidate_limit=candidate_limit
                     depth=depth, sample_size=sample_size, candidate_limit=candidate_limit
                 )
             elif opponent == "greedy":
@@ -1190,6 +1195,14 @@ def main(
                         pending_shot = executor.submit(
                             shot_policy, history, targeting_rng
                         )
+                    if opponent == "expectimax":
+                        pending_shot = executor.submit(
+                            timed_policy, shot_policy, history, targeting_rng
+                        )
+                    else:
+                        pending_shot = executor.submit(
+                            shot_policy, history, targeting_rng
+                        )
                 elif pending_shot.done():
                     cell = resolve_ai_shot(
                         pending_shot, match.shot_history(1), targeting_rng
@@ -1302,6 +1315,7 @@ def main(
                         status = "Victory" if result == "victory" else "Defeat"
                         accent = presentation.TEAL if result == "victory" else presentation.CORAL
                         history = computer_shots if show_opponent_stats else player_shots
+                        side = opponent.title() if show_opponent_stats else "You"
                         side = opponent.title() if show_opponent_stats else "You"
                         shots = len(history)
                         hits = sum(outcome in ("hit", "sunk") for _, outcome, _ in history)

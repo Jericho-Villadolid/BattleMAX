@@ -1,4 +1,5 @@
 import argparse
+import argparse
 from random import Random
 
 from ai.expectimax_policy import ExpectimaxPolicy
@@ -89,6 +90,7 @@ def play_player_turn(match: Match, player_board: Board):
     player = 0
     while match.turn == player and match.winner is None:
         print(render_boards(player_board, match.shot_history(0), match.shot_history(1)))
+        print(render_boards(player_board, match.shot_history(0), match.shot_history(1)))
         try:
             cell = parse_coordinate(input("Fire at a cell (e.g. B4): "))
             outcome, sunk_length = match.fire(player, cell)
@@ -137,6 +139,9 @@ def main(argv=None):
         computer_board = build_random_board(placement_rng)
         match = Match(player_board, computer_board)
 
+        computer_board = build_random_board(placement_rng)
+        match = Match(player_board, computer_board)
+
         print("Fleets ready. You go first.")
         while match.winner is None:
             if match.turn == 0:
@@ -145,8 +150,10 @@ def main(argv=None):
                 play_computer_turn(match, targeting_rng, policy)
     except (EOFError, KeyboardInterrupt):
         print("\nGame abandoned.")
+        print("\nGame abandoned.")
         return
 
+    print(render_boards(player_board, match.shot_history(0), match.shot_history(1)))
     print(render_boards(player_board, match.shot_history(0), match.shot_history(1)))
     print("You win!" if match.winner == 0 else "Computer wins!")
 

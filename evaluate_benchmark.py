@@ -5,6 +5,7 @@ from pathlib import Path
 from random import Random
 from statistics import mean, median
 from time import monotonic
+from time import monotonic
 
 from benchmark import ALL_POLICIES, FLEET_CELLS, benchmark
 
@@ -25,6 +26,9 @@ COMPARISONS = (
 )
 
 
+def paired_shot_differences(
+    runs: list[dict], first: str = "expectimax", second: str = "greedy"
+) -> list[int]:
 def paired_shot_differences(
     runs: list[dict], first: str = "expectimax", second: str = "greedy"
 ) -> list[int]:
@@ -104,6 +108,7 @@ def make_summary(runs: list[dict]) -> str:
         lower, upper = bootstrap_interval(differences)
         lines.append(
             f"| {first.capitalize()} minus {second} | {len(differences)} | "
+            f"| {first.capitalize()} minus {second} | {len(differences)} | "
             f"{mean(differences):.2f} | [{lower:.2f}, {upper:.2f}] |"
         )
     lines.extend([
@@ -172,6 +177,11 @@ def main() -> None:
         type=float,
         help="Pause after this many seconds; rerun the same command to resume.",
     )
+    parser.add_argument(
+        "--time-limit",
+        type=float,
+        help="Pause after this many seconds; rerun the same command to resume.",
+    )
     args = parser.parse_args()
 
     if args.layouts < 2:
@@ -181,6 +191,10 @@ def main() -> None:
     settings = tuning["selected_settings"]
     if settings is None:
         parser.error("The tuning report has no selected settings.")
+    if (
+        tuning["fleet_seed"] == FINAL_FLEET_SEED
+        or tuning["targeting_seed"] == FINAL_TARGETING_SEED
+    ):
     if (
         tuning["fleet_seed"] == FINAL_FLEET_SEED
         or tuning["targeting_seed"] == FINAL_TARGETING_SEED
@@ -197,7 +211,19 @@ def main() -> None:
     if runs is None:
         raise SystemExit(3)
 
+    checkpoint = args.output_dir / "benchmark-checkpoint.json"
+    runs = run_with_checkpoint(
+        layouts=args.layouts,
+        settings=settings,
+        checkpoint=checkpoint,
+        time_limit=args.time_limit,
+    )
+    if runs is None:
+        raise SystemExit(3)
+
     report = {
+        "fleet_seed": FINAL_FLEET_SEED,
+        "targeting_seed": FINAL_TARGETING_SEED,
         "fleet_seed": FINAL_FLEET_SEED,
         "targeting_seed": FINAL_TARGETING_SEED,
         "bootstrap_seed": BOOTSTRAP_SEED,
@@ -214,8 +240,10 @@ def main() -> None:
     summary = make_summary(runs)
     (args.output_dir / "benchmark-summary.md").write_text(summary, encoding="utf-8")
     checkpoint.unlink(missing_ok=True)
+    checkpoint.unlink(missing_ok=True)
     print(summary)
 
 
 if __name__ == "__main__":
     main()
+
