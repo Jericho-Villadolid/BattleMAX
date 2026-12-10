@@ -6,7 +6,7 @@ from ai.greedy_policy import GreedyPolicy
 
 
 class GreedyPolicyTests(unittest.TestCase):
-    @patch("ai.greedy_policy.sample_layouts")
+    @patch("ai.belief_state.sample_layouts")
     def test_refreshes_an_eliminated_sample_and_targets_a_sink(self, sample_layouts):
         horizontal = (frozenset({(0, 0), (0, 1)}),)
         vertical = (frozenset({(0, 0), (1, 0)}),)

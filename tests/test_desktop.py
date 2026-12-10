@@ -1,13 +1,23 @@
 from concurrent.futures import Future
+import os
 from pathlib import Path
 from random import Random
 from tempfile import TemporaryDirectory
 import unittest
 
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+
 from ai.density_policy import choose_density_shot
-from desktop import DEFAULT_VOLUMES, load_settings, resolve_ai_shot, save_settings
+
+try:
+    from desktop import DEFAULT_VOLUMES, load_settings, resolve_ai_shot, save_settings
+    _HAS_PYGAME = True
+except ImportError:
+    _HAS_PYGAME = False
 
 
+@unittest.skipUnless(_HAS_PYGAME, "pygame-ce is not installed")
 class SettingsTests(unittest.TestCase):
     def test_settings_round_trip_and_replace(self):
         with TemporaryDirectory() as directory:
@@ -34,6 +44,7 @@ class SettingsTests(unittest.TestCase):
             )
 
 
+@unittest.skipUnless(_HAS_PYGAME, "pygame-ce is not installed")
 class WorkerTests(unittest.TestCase):
     def test_worker_failure_logs_and_recovers_with_a_legal_shot(self):
         future = Future()

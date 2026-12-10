@@ -1,40 +1,404 @@
 {
-  "training_fleet_seed": 4501,
-  "ga_seed": 4502,
-  "layouts": 128,
-  "midgame_layouts": 64,
-  "population_size": 20,
-  "generations": 14,
-  "minimum_weights": {
-    "hunt_arrangement": 1,
-    "hunt_checkerboard": 1,
-    "target_arrangement": 1,
-    "target_proximity": 1,
-    "target_checkerboard": 0
-  },
-  "fitness": "mean additional shots to sink all ships",
-  "best_per_generation": [
-    40.7265625,
-    40.7265625,
-    40.5234375,
-    40.484375,
-    40.484375,
-    40.484375,
-    40.484375,
-    40.484375,
-    40.484375,
-    40.4765625,
-    40.4765625,
-    40.4765625,
-    40.4765625,
-    40.4765625,
-    40.4765625
+  "schema_version": 2,
+  "seed": 4501,
+  "feature_names": [
+    "density",
+    "hit_density",
+    "adjacent_hit",
+    "line_extension",
+    "parity",
+    "edge_distance",
+    "open_neighbors",
+    "human_prior"
   ],
-  "weights": {
-    "hunt_arrangement": 10,
-    "hunt_checkerboard": 1,
-    "target_arrangement": 1,
-    "target_proximity": 10,
-    "target_checkerboard": 0
-  }
+  "config": {
+    "population_size": 12,
+    "generations": 12,
+    "layouts_per_generation": 16,
+    "validation_layouts": 20,
+    "champion_eval_layouts": 40,
+    "tournament_k": 3,
+    "elitism": 2,
+    "blx_alpha": 0.3,
+    "mutation_prob": 0.2,
+    "mutation_sigma_start": 0.1,
+    "mutation_sigma_end": 0.02,
+    "early_stopping_patience": 6,
+    "top_k_finalists": 5
+  },
+  "champion": {
+    "hunt_weights": [
+      0.6831579408630085,
+      0.13797067408297484,
+      -0.012061638532589423,
+      0.22204003230461855,
+      0.13224657401887163,
+      0.35014468160390555,
+      0.5688626010894164,
+      -0.03342078014545711
+    ],
+    "target_weights": [
+      0.3199725554018458,
+      0.8131382516016465,
+      0.16571248664526966,
+      0.13438085268583821,
+      0.14360786697057237,
+      -0.1631821801748646,
+      -0.20364480741005891,
+      -0.31965927924206855
+    ]
+  },
+  "hunt_weights": [
+    0.6831579408630085,
+    0.13797067408297484,
+    -0.012061638532589423,
+    0.22204003230461855,
+    0.13224657401887163,
+    0.35014468160390555,
+    0.5688626010894164,
+    -0.03342078014545711
+  ],
+  "target_weights": [
+    0.3199725554018458,
+    0.8131382516016465,
+    0.16571248664526966,
+    0.13438085268583821,
+    0.14360786697057237,
+    -0.1631821801748646,
+    -0.20364480741005891,
+    -0.31965927924206855
+  ],
+  "final_evaluation": {
+    "mean_accuracy": 0.38909528129290666,
+    "mean_shots": 45.15,
+    "hunt_hit_rate": 0.17558886509635974,
+    "target_hit_rate": 0.591743119266055,
+    "eval_layouts": 40
+  },
+  "generations_completed": 12,
+  "stopped_early": false,
+  "training_log": [
+    {
+      "generation": 1,
+      "best_fitness": 0.265961208156105,
+      "best_mean_shots": 64.375,
+      "best_hunt_hit_rate": 0.16666666666666666,
+      "best_target_hit_rate": 0.2740899357601713,
+      "mean_population_fitness": 0.19245334592447777,
+      "validation_fitness": 0.26966118614003437,
+      "validation_mean_shots": 63.55
+    },
+    {
+      "generation": 2,
+      "best_fitness": 0.299769250477377,
+      "best_mean_shots": 57.8125,
+      "best_hunt_hit_rate": 0.12086092715231789,
+      "best_target_hit_rate": 0.6199376947040498,
+      "mean_population_fitness": 0.21187677704584046,
+      "validation_fitness": 0.32867889145000645,
+      "validation_mean_shots": 54
+    },
+    {
+      "generation": 3,
+      "best_fitness": 0.35305004354933534,
+      "best_mean_shots": 50.3125,
+      "best_hunt_hit_rate": 0.13695652173913042,
+      "best_target_hit_rate": 0.6057971014492753,
+      "mean_population_fitness": 0.29035512230627597,
+      "validation_fitness": 0.31944406132432546,
+      "validation_mean_shots": 55.3
+    },
+    {
+      "generation": 4,
+      "best_fitness": 0.3955393537470063,
+      "best_mean_shots": 43.9375,
+      "best_hunt_hit_rate": 0.2245762711864407,
+      "best_target_hit_rate": 0.4689507494646681,
+      "mean_population_fitness": 0.31316629269870083,
+      "validation_fitness": 0.36438650097885994,
+      "validation_mean_shots": 47.55
+    },
+    {
+      "generation": 5,
+      "best_fitness": 0.3901906546772005,
+      "best_mean_shots": 45.5625,
+      "best_hunt_hit_rate": 0.17191283292978207,
+      "best_target_hit_rate": 0.6360759493670886,
+      "mean_population_fitness": 0.3439780623887895,
+      "validation_fitness": 0.37245705334755963,
+      "validation_mean_shots": 46.75
+    },
+    {
+      "generation": 6,
+      "best_fitness": 0.3946713053625519,
+      "best_mean_shots": 44.0625,
+      "best_hunt_hit_rate": 0.18282548476454294,
+      "best_target_hit_rate": 0.5988372093023255,
+      "mean_population_fitness": 0.370320211143036,
+      "validation_fitness": 0.36910018788238785,
+      "validation_mean_shots": 46.55
+    },
+    {
+      "generation": 7,
+      "best_fitness": 0.41709931327931715,
+      "best_mean_shots": 41.5625,
+      "best_hunt_hit_rate": 0.20754716981132076,
+      "best_target_hit_rate": 0.5936599423631124,
+      "mean_population_fitness": 0.3955578561884191,
+      "validation_fitness": 0.38622139697219654,
+      "validation_mean_shots": 45.05
+    },
+    {
+      "generation": 8,
+      "best_fitness": 0.4112932885221215,
+      "best_mean_shots": 43.375,
+      "best_hunt_hit_rate": 0.18282548476454294,
+      "best_target_hit_rate": 0.6186186186186187,
+      "mean_population_fitness": 0.3923255827155399,
+      "validation_fitness": 0.374062125541633,
+      "validation_mean_shots": 46.5
+    },
+    {
+      "generation": 9,
+      "best_fitness": 0.40675248810360953,
+      "best_mean_shots": 43.375,
+      "best_hunt_hit_rate": 0.20066889632107024,
+      "best_target_hit_rate": 0.5367088607594936,
+      "mean_population_fitness": 0.3857901572017508,
+      "validation_fitness": 0.3778790397094973,
+      "validation_mean_shots": 46.4
+    },
+    {
+      "generation": 10,
+      "best_fitness": 0.42229207169051924,
+      "best_mean_shots": 42,
+      "best_hunt_hit_rate": 0.20221606648199447,
+      "best_target_hit_rate": 0.639871382636656,
+      "mean_population_fitness": 0.4018766195188127,
+      "validation_fitness": 0.3706293406393682,
+      "validation_mean_shots": 46.9
+    },
+    {
+      "generation": 11,
+      "best_fitness": 0.4004400688068363,
+      "best_mean_shots": 45.1875,
+      "best_hunt_hit_rate": 0.1833810888252149,
+      "best_target_hit_rate": 0.5561497326203209,
+      "mean_population_fitness": 0.38956493008325943,
+      "validation_fitness": 0.3778790397094973,
+      "validation_mean_shots": 46.4
+    },
+    {
+      "generation": 12,
+      "best_fitness": 0.4234247401884139,
+      "best_mean_shots": 41.8125,
+      "best_hunt_hit_rate": 0.20058997050147492,
+      "best_target_hit_rate": 0.6181818181818182,
+      "mean_population_fitness": 0.40698823815930685,
+      "validation_fitness": 0.3708087292218483,
+      "validation_mean_shots": 47
+    }
+  ]
+}
+{
+  "schema_version": 2,
+  "seed": 4501,
+  "feature_names": [
+    "density",
+    "hit_density",
+    "adjacent_hit",
+    "line_extension",
+    "parity",
+    "edge_distance",
+    "open_neighbors",
+    "human_prior"
+  ],
+  "config": {
+    "population_size": 12,
+    "generations": 12,
+    "layouts_per_generation": 16,
+    "validation_layouts": 20,
+    "champion_eval_layouts": 40,
+    "tournament_k": 3,
+    "elitism": 2,
+    "blx_alpha": 0.3,
+    "mutation_prob": 0.2,
+    "mutation_sigma_start": 0.1,
+    "mutation_sigma_end": 0.02,
+    "early_stopping_patience": 6,
+    "top_k_finalists": 5
+  },
+  "champion": {
+    "hunt_weights": [
+      0.6831579408630085,
+      0.13797067408297484,
+      -0.012061638532589423,
+      0.22204003230461855,
+      0.13224657401887163,
+      0.35014468160390555,
+      0.5688626010894164,
+      -0.03342078014545711
+    ],
+    "target_weights": [
+      0.3199725554018458,
+      0.8131382516016465,
+      0.16571248664526966,
+      0.13438085268583821,
+      0.14360786697057237,
+      -0.1631821801748646,
+      -0.20364480741005891,
+      -0.31965927924206855
+    ]
+  },
+  "hunt_weights": [
+    0.6831579408630085,
+    0.13797067408297484,
+    -0.012061638532589423,
+    0.22204003230461855,
+    0.13224657401887163,
+    0.35014468160390555,
+    0.5688626010894164,
+    -0.03342078014545711
+  ],
+  "target_weights": [
+    0.3199725554018458,
+    0.8131382516016465,
+    0.16571248664526966,
+    0.13438085268583821,
+    0.14360786697057237,
+    -0.1631821801748646,
+    -0.20364480741005891,
+    -0.31965927924206855
+  ],
+  "final_evaluation": {
+    "mean_accuracy": 0.38909528129290666,
+    "mean_shots": 45.15,
+    "hunt_hit_rate": 0.17558886509635974,
+    "target_hit_rate": 0.591743119266055,
+    "eval_layouts": 40
+  },
+  "generations_completed": 12,
+  "stopped_early": false,
+  "training_log": [
+    {
+      "generation": 1,
+      "best_fitness": 0.265961208156105,
+      "best_mean_shots": 64.375,
+      "best_hunt_hit_rate": 0.16666666666666666,
+      "best_target_hit_rate": 0.2740899357601713,
+      "mean_population_fitness": 0.19245334592447777,
+      "validation_fitness": 0.26966118614003437,
+      "validation_mean_shots": 63.55
+    },
+    {
+      "generation": 2,
+      "best_fitness": 0.299769250477377,
+      "best_mean_shots": 57.8125,
+      "best_hunt_hit_rate": 0.12086092715231789,
+      "best_target_hit_rate": 0.6199376947040498,
+      "mean_population_fitness": 0.21187677704584046,
+      "validation_fitness": 0.32867889145000645,
+      "validation_mean_shots": 54
+    },
+    {
+      "generation": 3,
+      "best_fitness": 0.35305004354933534,
+      "best_mean_shots": 50.3125,
+      "best_hunt_hit_rate": 0.13695652173913042,
+      "best_target_hit_rate": 0.6057971014492753,
+      "mean_population_fitness": 0.29035512230627597,
+      "validation_fitness": 0.31944406132432546,
+      "validation_mean_shots": 55.3
+    },
+    {
+      "generation": 4,
+      "best_fitness": 0.3955393537470063,
+      "best_mean_shots": 43.9375,
+      "best_hunt_hit_rate": 0.2245762711864407,
+      "best_target_hit_rate": 0.4689507494646681,
+      "mean_population_fitness": 0.31316629269870083,
+      "validation_fitness": 0.36438650097885994,
+      "validation_mean_shots": 47.55
+    },
+    {
+      "generation": 5,
+      "best_fitness": 0.3901906546772005,
+      "best_mean_shots": 45.5625,
+      "best_hunt_hit_rate": 0.17191283292978207,
+      "best_target_hit_rate": 0.6360759493670886,
+      "mean_population_fitness": 0.3439780623887895,
+      "validation_fitness": 0.37245705334755963,
+      "validation_mean_shots": 46.75
+    },
+    {
+      "generation": 6,
+      "best_fitness": 0.3946713053625519,
+      "best_mean_shots": 44.0625,
+      "best_hunt_hit_rate": 0.18282548476454294,
+      "best_target_hit_rate": 0.5988372093023255,
+      "mean_population_fitness": 0.370320211143036,
+      "validation_fitness": 0.36910018788238785,
+      "validation_mean_shots": 46.55
+    },
+    {
+      "generation": 7,
+      "best_fitness": 0.41709931327931715,
+      "best_mean_shots": 41.5625,
+      "best_hunt_hit_rate": 0.20754716981132076,
+      "best_target_hit_rate": 0.5936599423631124,
+      "mean_population_fitness": 0.3955578561884191,
+      "validation_fitness": 0.38622139697219654,
+      "validation_mean_shots": 45.05
+    },
+    {
+      "generation": 8,
+      "best_fitness": 0.4112932885221215,
+      "best_mean_shots": 43.375,
+      "best_hunt_hit_rate": 0.18282548476454294,
+      "best_target_hit_rate": 0.6186186186186187,
+      "mean_population_fitness": 0.3923255827155399,
+      "validation_fitness": 0.374062125541633,
+      "validation_mean_shots": 46.5
+    },
+    {
+      "generation": 9,
+      "best_fitness": 0.40675248810360953,
+      "best_mean_shots": 43.375,
+      "best_hunt_hit_rate": 0.20066889632107024,
+      "best_target_hit_rate": 0.5367088607594936,
+      "mean_population_fitness": 0.3857901572017508,
+      "validation_fitness": 0.3778790397094973,
+      "validation_mean_shots": 46.4
+    },
+    {
+      "generation": 10,
+      "best_fitness": 0.42229207169051924,
+      "best_mean_shots": 42,
+      "best_hunt_hit_rate": 0.20221606648199447,
+      "best_target_hit_rate": 0.639871382636656,
+      "mean_population_fitness": 0.4018766195188127,
+      "validation_fitness": 0.3706293406393682,
+      "validation_mean_shots": 46.9
+    },
+    {
+      "generation": 11,
+      "best_fitness": 0.4004400688068363,
+      "best_mean_shots": 45.1875,
+      "best_hunt_hit_rate": 0.1833810888252149,
+      "best_target_hit_rate": 0.5561497326203209,
+      "mean_population_fitness": 0.38956493008325943,
+      "validation_fitness": 0.3778790397094973,
+      "validation_mean_shots": 46.4
+    },
+    {
+      "generation": 12,
+      "best_fitness": 0.4234247401884139,
+      "best_mean_shots": 41.8125,
+      "best_hunt_hit_rate": 0.20058997050147492,
+      "best_target_hit_rate": 0.6181818181818182,
+      "mean_population_fitness": 0.40698823815930685,
+      "validation_fitness": 0.3708087292218483,
+      "validation_mean_shots": 47
+    }
+  ]
 }

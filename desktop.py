@@ -1,11 +1,15 @@
 import json
-import logging
 from math import sin, tau
+import os
 from pathlib import Path
 from random import Random
 import re
+import sys
 from tempfile import NamedTemporaryFile
+from time import perf_counter
 from concurrent.futures import ThreadPoolExecutor
+import logging
+import threading
 
 import pygame
 
@@ -14,16 +18,15 @@ from game.board import Board, can_place_ship, ship_cells
 from game.placement import build_random_board
 from ai.random_policy import choose_random_shot
 from game.engine import Match
-from game.user_paths import config_directory
 from fleet_visuals import FleetVisuals
 from game_display import DISPLAY_MODES, GameDisplay, configure_windows_dpi
 import presentation
 from argparse import ArgumentParser
-from ai.greedy_policy import GreedyPolicy
-from ai.genetic_learning import GeneticLearning
-from ai.opponents import OPPONENT_LABELS
-from ai.expectimax_policy import ExpectimaxPolicy
 from ai.density_policy import choose_density_shot
+from ai.expectimax_policy import ExpectimaxPolicy
+from ai.genetic_persistence import GeneticStateStore
+from ai.greedy_policy import GreedyPolicy
+from game.user_paths import settings_file_path as _user_settings_file_path
 
 CELL_SIZE = 32
 ASSET_DIR = Path(__file__).resolve().parent / "assets"
@@ -188,11 +191,27 @@ def describe_shot(player, cell, outcome, sunk_length):
     return f"{actor} fired at {coordinate} — {result}."
 
 
-def resolve_ai_shot(pending_shot, history, rng):
+DEBUG_TIMING = os.environ.get("BATTLEMAX_DEBUG_TIMING") == "1"
+
+
+LOGGER = logging.getLogger("desktop")
+
+
+def timed_policy(policy, history, rng):
+    start = perf_counter()
+    cell = policy(history, rng)
+    if DEBUG_TIMING:
+        elapsed = perf_counter() - start
+        print(f"expectimax_decision_seconds={elapsed:.6f}", flush=True)
+    return cell
+
+
+def resolve_ai_shot(future, history, rng):
+    """Retrieve a worker AI shot, logging and falling back to density on error."""
     try:
-        return pending_shot.result()
-    except Exception:
-        logging.getLogger(__name__).exception("AI decision failed. Using placement density.")
+        return future.result()
+    except Exception as error:  # a policy bug must not end the match
+        LOGGER.error("Opponent policy failed (%r); falling back to density.", error)
         return choose_density_shot(history, rng)
 
 
@@ -433,7 +452,7 @@ DEFAULT_VOLUMES = {"music": 35, "sfx": 100}
 
 
 def settings_file_path():
-    return config_directory() / "settings.json"
+    return _user_settings_file_path()
 
 
 def load_settings(path):
@@ -487,17 +506,16 @@ def main(
     depth: int = 2,
     sample_size: int = 32,
     candidate_limit: int = 6,
-    branch_sample_size: int = 0,
 ):
     configure_windows_dpi()
     pygame.mixer.pre_init(frequency=44100, size=-16, channels=2, buffer=1024)
     pygame.init()
     executor = ThreadPoolExecutor(max_workers=1)
-    learning_future = None
     try:
         settings_path = settings_file_path()
+        genetic_store = GeneticStateStore(settings_path.with_name("genetic_state.json"))
+        evolution_lock = threading.Lock()
         volumes, reduced_motion, display_mode = load_settings(settings_path)
-        genetic_learning = GeneticLearning(settings_path.with_name("genetic-learning.sqlite3"))
         display = GameDisplay(WINDOW_SIZE, display_mode)
         screen = display.canvas
         board_surface = build_board_surface()
@@ -565,7 +583,7 @@ def main(
             return now - paused_total
 
         def start_shot_effect(grid, cell, outcome):
-            nonlocal next_shot_at, result_at, last_shot_marker, learning_future
+            nonlocal next_shot_at, result_at, last_shot_marker
             last_shot_marker = (grid, cell)
             started_at = battle_ticks()
             if not fleet_visuals.reduced_motion:
@@ -578,8 +596,6 @@ def main(
             next_shot_at = started_at + max(effect_delay_ms, sound_duration_ms) + 80
             if match.winner is not None:
                 result_at = started_at + max(1000, sound_duration_ms)
-                if opponent == "genetic":
-                    learning_future = executor.submit(genetic_learning.record_match, match)
 
             if sound is not None:
                 channel = pygame.mixer.find_channel(force=False)
@@ -653,10 +669,10 @@ def main(
             make_menu_button(ui_atlas, 99, button_size),  # Idle
             make_menu_button(ui_atlas, 66, button_size),  # Selected
         )
-        opponent_names = tuple(OPPONENT_LABELS)
+        opponent_names = ("random", "greedy", "expectimax", "genetic")
         opponent_buttons = tuple(
-            (label, pygame.Rect(28, 151 + index * 60, 200, 44))
-            for index, label in enumerate((*OPPONENT_LABELS.values(), "Back"))
+            (label, pygame.Rect(28, 130 + index * 54, 200, 44))
+            for index, label in enumerate(("Random", "Greedy", "Expectimax", "Genetic", "Back"))
         )
         setup_actions = (
             ("Rotate", pygame.K_SPACE),
@@ -737,11 +753,26 @@ def main(
         pending_shot = None
         keyboard_target = None
 
+        genetic_recorded = False
+
+        def launch_genetic_update(completed_match):
+            def _worker():
+                with evolution_lock:
+                    try:
+                        genetic_store.record_match_and_evolve(completed_match)
+                    except Exception as error:
+                        LOGGER.warning("Online genetic update failed: %s", error)
+
+            thread = threading.Thread(
+                target=_worker, name="genetic-online-update", daemon=True
+            )
+            thread.start()
+
         def reset_match():
             nonlocal match, player_board, selected_ship, direction, placement_error, last_shot
             nonlocal pending_shot, targeting_rng, next_shot_at, result_at, result_announced
             nonlocal paused_at, paused_total, last_shot_marker
-            nonlocal show_opponent_stats
+            nonlocal show_opponent_stats, genetic_recorded
 
             if pending_shot is not None:
                 pending_shot.cancel()
@@ -759,6 +790,7 @@ def main(
             next_shot_at = 0
             result_at = None
             result_announced = False
+            genetic_recorded = False
             paused_at = None
             paused_total = 0
             show_opponent_stats = False
@@ -768,22 +800,20 @@ def main(
         shot_policy = None
 
         def start_match():
-            nonlocal match, computer_board, shot_policy, keyboard_target
+            nonlocal match, computer_board, shot_policy, keyboard_target, genetic_recorded
             keyboard_target = None
+            genetic_recorded = False
             computer_board = build_random_board(placement_rng)
             match = Match(player_board, computer_board)
 
             if opponent == "expectimax":
                 shot_policy = ExpectimaxPolicy(
-                    depth=depth, sample_size=sample_size, candidate_limit=candidate_limit,
-                    branch_sample_size=branch_sample_size,
+                    depth=depth, sample_size=sample_size, candidate_limit=candidate_limit
                 )
-            elif opponent == "genetic":
-                if learning_future is not None:
-                    learning_future.result()
-                shot_policy = genetic_learning.policy()
             elif opponent == "greedy":
                 shot_policy = GreedyPolicy(sample_size=sample_size)
+            elif opponent == "genetic":
+                shot_policy = genetic_store.make_policy()
             else:
                 shot_policy = choose_random_shot
 
@@ -1152,9 +1182,18 @@ def main(
             ):
                 if pending_shot is None:
                     history = match.shot_history(1)
-                    pending_shot = executor.submit(shot_policy, history, targeting_rng)
+                    if opponent == "expectimax":
+                        pending_shot = executor.submit(
+                            timed_policy, shot_policy, history, targeting_rng
+                        )
+                    else:
+                        pending_shot = executor.submit(
+                            shot_policy, history, targeting_rng
+                        )
                 elif pending_shot.done():
-                    cell = resolve_ai_shot(pending_shot, match.shot_history(1), targeting_rng)
+                    cell = resolve_ai_shot(
+                        pending_shot, match.shot_history(1), targeting_rng
+                    )
                     pending_shot = None
                     outcome, sunk_length = match.fire(1, cell)
                     last_shot = describe_shot(1, cell, outcome, sunk_length)
@@ -1253,6 +1292,9 @@ def main(
                 detail = last_shot
 
                 if match.winner is not None:
+                    if opponent == "genetic" and not genetic_recorded:
+                        genetic_recorded = True
+                        launch_genetic_update(match)
                     if result_at is not None and now < result_at:
                         status = "Final ship sinking..."
                     else:
@@ -1260,7 +1302,7 @@ def main(
                         status = "Victory" if result == "victory" else "Defeat"
                         accent = presentation.TEAL if result == "victory" else presentation.CORAL
                         history = computer_shots if show_opponent_stats else player_shots
-                        side = OPPONENT_LABELS[opponent] if show_opponent_stats else "You"
+                        side = opponent.title() if show_opponent_stats else "You"
                         shots = len(history)
                         hits = sum(outcome in ("hit", "sunk") for _, outcome, _ in history)
                         accuracy = hits / shots if shots else 0
@@ -1295,29 +1337,26 @@ def main(
             display.present()
             clock.tick(60)
     finally:
-        if learning_future is not None:
-            learning_future.result()
         executor.shutdown(wait=False, cancel_futures=True)
         pygame.quit()
+
 
 if __name__ == "__main__":
     parser = ArgumentParser(description="Launch BattleMAX.")
     parser.add_argument(
-        "--opponent", choices=tuple(OPPONENT_LABELS), default="random"
+        "--opponent",
+        choices=("random", "greedy", "expectimax", "genetic"),
+        default="random",
     )
     parser.add_argument("--depth", type=int, default=2)
     parser.add_argument("--sample-size", type=int, default=32)
     parser.add_argument("--candidate-limit", type=int, default=6)
-    parser.add_argument("--branch-sample-size", type=int, default=0)
     args = parser.parse_args()
     if min(args.depth, args.sample_size, args.candidate_limit) < 1:
         parser.error("--depth, --sample-size, and --candidate-limit must be positive")
-    if args.branch_sample_size < 0:
-        parser.error("--branch-sample-size must be nonnegative")
     main(
         args.opponent,
         depth=args.depth,
         sample_size=args.sample_size,
         candidate_limit=args.candidate_limit,
-        branch_sample_size=args.branch_sample_size,
     )

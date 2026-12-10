@@ -13,3 +13,11 @@ def config_directory() -> Path:
         base = os.environ.get("XDG_CONFIG_HOME")
         directory = Path(base) if base and Path(base).is_absolute() else Path.home() / ".config"
     return directory / "BattleMAX"
+
+
+def settings_file_path() -> Path:
+    return config_directory() / "settings.json"
+
+
+def genetic_state_path() -> Path:
+    return settings_file_path().with_name("genetic_state.json")
