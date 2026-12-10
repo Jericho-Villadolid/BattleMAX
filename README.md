@@ -1,6 +1,6 @@
 # BattleMAX
 
-BattleMAX is a single-player Battleship game with a 10×10 board, SNES-inspired pixel art, and three AI opponents. The project also includes a terminal prototype and a reproducible benchmark for its Expectimax policy.
+BattleMAX is a single-player Battleship game with a 10×10 board, SNES-inspired pixel art, and four AI opponents. The project also includes a terminal prototype and a reproducible benchmark for its targeting policies.
 
 ## Quick start
 
@@ -17,7 +17,7 @@ On Windows, use `py` in place of `python` if that's how you launch Python.
 
 ## Play the desktop game
 
-1. Open **Play** and choose **Random**, **Greedy**, or **Expectimax**.
+1. Open **Play** and choose **Random**, **Greedy**, **Expectimax**, or **Genetic**.
 2. Select any ship in the **Fleet roster** and click a cell on **Your fleet** to place it. The preview shows the ship's orientation and marks invalid placements. The next available ship is selected automatically. Click a placed ship in the roster to retrieve it, or choose **Randomize** to fill the board.
 3. Select **Start Battle** after placing all five ships. You fire first. Click an untried cell on the **Targeting grid**, or aim with the arrow keys and press Enter.
 4. A hit or sink earns another shot unless it ends the match. A miss passes the turn. Sink all five opposing ships to win.
@@ -56,6 +56,7 @@ The highlighted grid shows whose turn it is. Each board shows how many ships rem
 | **Random** | Chooses an untried cell at random. |
 | **Greedy** | Chooses a cell with the highest estimated hit probability across a sample of compatible fleets. |
 | **Expectimax** | Looks ahead at possible shot outcomes to minimize the expected shots needed to sink the fleet. |
+| **Genetic** | Scores each untried cell using eight features. It uses one set of evolved weights to hunt for ships and another to finish a ship after a hit. |
 
 The command-line opponent option sets the initial highlight in the desktop opponent menu. You can still select another opponent there.
 
@@ -81,7 +82,7 @@ Set `BATTLEMAX_DEBUG_TIMING=1` to print each Expectimax decision time to the ter
 
 ## Terminal prototype
 
-Run `python main.py` from the repository root to play in the terminal. Add `--opponent greedy` or `--opponent expectimax` to face a stronger AI (the default is random). Both boards are redrawn before each of your shots. Enter `M` to place ships manually or `R` to randomize. Enter a starting cell and direction such as `B4 H` or `B4 V` for placement, then a coordinate such as `C7` to fire.
+Run `python main.py` from the repository root to play in the terminal. Add `--opponent greedy`  , `--opponent expectimax`, or `--opponent genetic` to face a stronger AI (the default is random). Both boards are redrawn before each of your shots. Enter `M` to place ships manually or `R` to randomize. Enter a starting cell and direction such as `B4 H` or `B4 V` for placement, then a coordinate such as `C7` to fire.
 
 ## Tests and benchmark
 
@@ -100,15 +101,24 @@ python evaluate_benchmark.py --tuning benchmark-paper-settings.json --layouts 10
 
 Tuning keeps only configurations whose p95 decision time meets `--target-seconds` (default 0.5), then picks the cheapest one whose mean shots are within one standard error of the best. The time target depends on your hardware, so rerun tuning on a very different machine before trusting the checked-in settings. `evaluate_benchmark.py` checkpoints every five layouts; pass `--time-limit SECONDS` to pause and rerun the same command to resume.
 
-The benchmark runs Random, Density, Greedy, and Expectimax independently against the same 100 held-out fleets. Greedy and Expectimax use the same fleet sample size. Results are checked in under `benchmark-results/`: `benchmark-final.json` records seeds, policy settings, shots to sink, decision times, and random-fallback counts, and `benchmark-summary.md` summarizes them with paired comparisons and 95% bootstrap intervals. A negative difference means the first policy used fewer shots.
+### Five-policy benchmark
 
-Checked-in result (100 held-out fleets, depth 2, 16 samples, 6 candidates; times from a single-core container):
+Run all five policies independently on the same 100 fleets:
 
-| Policy | Mean shots | Median decision | P95 decision |
+```sh
+python benchmark.py --layouts 100 --fleet-seed 42 --targeting-seed 43 --depth 2 --sample-size 16 --candidate-limit 6 --policies random density greedy expectimax genetic --output benchmark-all-five.json
+```
+
+The benchmark uses the default Genetic policy with fixed weights for all 100 fleets. The desktop game can update its saved Genetic strategy after a match.
+
+| Policy | Mean shots to sink the fleet | Median decision (ms) | P95 decision (ms) |
 | --- | ---: | ---: | ---: |
-| Random | 95.02 | 0.008 ms | 0.013 ms |
-| Density | 46.86 | 0.704 ms | 1.265 ms |
-| Greedy | 47.30 | 2.906 ms | 5.641 ms |
-| Expectimax | 47.16 | 26.690 ms | 75.678 ms |
+| Random | 95.08 | 0.009 | 0.011 |
+| Density | 46.49 | 0.888 | 1.182 |
+| Greedy | 47.73 | 2.818 | 5.731 |
+| Expectimax | 46.34 | 29.786 | 77.189 |
+| Genetic | 46.47 | 0.2215 | 0.4395 |
 
-All three informed policies are roughly 48 shots better than Random. The paired differences between Expectimax, Greedy, and Density are under half a shot, and every 95% interval spans zero, so this run does not show that lookahead helps. Decision times vary with hardware and system load.
+Genetic averaged 0.13 more shots than Expectimax and 0.02 fewer than Density on these fleets. It had the lowest median decision time among the four informed policies. Timings pool all shots and depend on hardware and system load.
+
+The [earlier four-policy report](benchmark-results/benchmark-summary.md) records a separate run with paired comparisons and 95% bootstrap intervals for Random, Density, Greedy, and Expectimax.
