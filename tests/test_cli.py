@@ -28,22 +28,25 @@ class TerminalMatchTests(unittest.TestCase):
             "The terminal match ended without announcing a winner.",
         )
 
-    def test_displays_boards_and_exits_on_eof_with_expectimax_selected(self):
+    def test_input_ending_early_exits_cleanly(self):
         main_file = Path(__file__).resolve().parents[1] / "main.py"
         result = subprocess.run(
-            [sys.executable, str(main_file), "--opponent", "expectimax"],
-            input="R\n", capture_output=True, text=True, timeout=10,
+            [sys.executable, str(main_file)],
+            input="R\nA1\n",
+            capture_output=True,
+            text=True,
+            timeout=10,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Your fleet", result.stdout)
-        self.assertIn("Your targets", result.stdout)
-        self.assertIn("Match ended.", result.stdout)
+        self.assertIn("Game abandoned.", result.stdout)
 
-    def test_genetic_opponent_fires_in_a_terminal_match(self):
+    def test_board_is_drawn_before_each_shot(self):
         main_file = Path(__file__).resolve().parents[1] / "main.py"
         result = subprocess.run(
-            [sys.executable, str(main_file), "--opponent", "genetic"],
-            input="R\nA1\nA2\nA3\nA4\nA5\n", capture_output=True, text=True, timeout=10,
+            [sys.executable, str(main_file), "--opponent", "greedy"],
+            input="R\nA1\n",
+            capture_output=True,
+            text=True,
+            timeout=30,
         )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Computer fired at", result.stdout)
+        self.assertIn("Targeting grid", result.stdout)

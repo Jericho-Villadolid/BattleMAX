@@ -1,13 +1,12 @@
-from copy import deepcopy
-
-
 class Match:
     def __init__(self, first_board, second_board):
         if first_board is second_board:
             raise ValueError("Each player needs a separate board.")
         if not first_board.fleet_ready or not second_board.fleet_ready:
             raise ValueError("Both players must finish placing their fleets.")
-        self._boards = (deepcopy(first_board), deepcopy(second_board))
+        first_board.lock()
+        second_board.lock()
+        self._boards = (first_board, second_board)
         self.turn = 0
         self.winner = None
         self._shot_history = ([], [])
@@ -30,11 +29,3 @@ class Match:
         if player not in (0, 1):
             raise ValueError("Player must be 0 or 1.")
         return tuple(self._shot_history[player])
-
-    def completed_fleet(self, player):
-        """Return a fleet snapshot after the match has ended."""
-        if player not in (0, 1):
-            raise ValueError("Player must be 0 or 1.")
-        if self.winner is None:
-            raise ValueError("The match is still in progress.")
-        return tuple(tuple(ship) for ship in self._boards[player].ships)

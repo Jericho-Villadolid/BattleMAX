@@ -1,6 +1,6 @@
 import unittest
 
-from game.board import Board, ship_cells
+from game.board import Board
 
 
 class BoardPlacementTests(unittest.TestCase):
@@ -22,6 +22,19 @@ class BoardPlacementTests(unittest.TestCase):
         self.assertEqual(len(board.ships[1]), 4)
         self.assertEqual(len(board.occupied_cells), 9)
 
-    def test_ship_cells_rejects_unknown_direction(self):
+
+class LockingAndDirectionTests(unittest.TestCase):
+    def test_locked_board_refuses_edits(self):
+        board = Board()
+        self.assertTrue(board.place_ship((0, 0), "H"))
+        board.lock()
+
+        self.assertFalse(board.place_ship((2, 0), "H"))
+        self.assertIsNone(board.retrieve_ship(0))
+        self.assertEqual(len(board.placements), 1)
+
+    def test_ship_cells_rejects_unknown_directions(self):
+        from game.board import ship_cells
+
         with self.assertRaises(ValueError):
-            ship_cells((0, 0), 2, "D")
+            ship_cells((0, 0), 3, "X")

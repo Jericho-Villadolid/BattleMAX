@@ -62,12 +62,10 @@ class MatchTests(unittest.TestCase):
                 self.assertIsNone(match.winner)
         self.assertEqual(match.fire(0, (0, 1)), ("hit", None))
 
-    def test_match_retains_its_fleet_when_setup_board_is_edited(self):
+    def test_match_locks_boards_so_fleets_cannot_be_pulled_apart(self):
         first, second = ready_board(), ready_board()
-        match = Match(first, second)
-        self.assertIsNotNone(second.retrieve_ship(0))
-        for row, length in enumerate(FLEET):
-            for col in range(length):
-                match.fire(0, (row, col))
-        self.assertEqual(match.winner, 0)
-        self.assertEqual(second.shots_received, set())
+        Match(first, second)
+
+        self.assertIsNone(first.retrieve_ship(0))
+        self.assertTrue(first.fleet_ready)
+        self.assertTrue(second.fleet_ready)
